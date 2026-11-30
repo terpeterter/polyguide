@@ -1,0 +1,27 @@
+# Git и CI
+.git/
+.gitignore
+.github/
+
+# Локальные виртуальные окружения и кэш Python
+.venv/
+venv/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# IDE и системные файлы
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Локальные секреты и временные данные
+.env
+.env.*
+!.env.example
+data/index/
+*.sqlite3
+pr1-frontend-review.md
