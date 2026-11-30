@@ -24,8 +24,9 @@
 
 ## 🌐 Хостинг и деплой сервиса
 
-- На первом этапе базовый прототип работал на **Streamlit Community Cloud** (`polyguide.streamlit.app`).
-- После перехода на **FastAPI + отдельный `frontend/`** деплой выполняется на платформе с поддержкой ASGI / Docker — **Render.com** (`uvicorn main:app --host 0.0.0.0 --port $PORT`) или **Hugging Face Spaces** (Docker SDK), так как Streamlit Cloud не запускает чистые FastAPI-серверы.
+- Рабочий сервер развёрнут в Docker-контейнере на **Render.com**: [https://polyguide.onrender.com](https://polyguide.onrender.com) (документация API: `/docs`).
+- При каждом обновлении ветки `main` образ автоматически пересобирается из `Dockerfile` и перезапускается.
+- *(Ранее базовый прототип работал на Streamlit Community Cloud, который не поддерживает чистый FastAPI.)*
 
 ---
 
@@ -102,8 +103,10 @@ polyguide/
 │   ├── contacts.json        # Контакты подразделений университета
 │   └── faq.json             # База частых вопросов и ответов
 ├── tests/                   # Валидационные и API-тесты
+├── .dockerignore
 ├── .env.example             # Пример файла переменных окружения
 ├── .gitignore
+├── Dockerfile               # Docker-образ (Python 3.12-slim + uvicorn) для деплоя
 ├── requirements.txt
 ├── README.md
 └── project-plan.md
@@ -197,7 +200,7 @@ class RAGChain:
 - [ ] Проведение код-ревью и слияние веток через Pull Requests
 
 ### Неделя 4 — Полировка и подготовка к защите
-- [ ] Деплой актуальной версии FastAPI + `frontend/` на Render / Hugging Face Spaces
+- [x] Контейнеризация (`Dockerfile`) и деплой на Render (`https://polyguide.onrender.com`)
 - [ ] Сравнительный отчёт по метрикам (точность поиска, скорость ответа, процент отказов)
 - [ ] Оформление презентации и подготовка к демонстрации MVP комиссии
 

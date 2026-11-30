@@ -9,12 +9,14 @@
 
 ---
 
-## 🌐 Деплой и архитектура
+## 🌐 Онлайн-демо и архитектура
 
-Проект переведён с прототипа на Streamlit на клиент-серверную архитектуру: **FastAPI (REST API) + статический фронтенд (`frontend/`)**.
+Сервис переведён со Streamlit на **FastAPI + Docker + статический фронтенд (`frontend/`)** и развёрнут онлайн:
 
-- Ранее базовый MVP работал на Streamlit Community Cloud (`polyguide.streamlit.app`), однако этот хостинг запускает только Streamlit-приложения.
-- Для новой версии на FastAPI используется стандартный ASGI-запуск (`uvicorn main:app --host 0.0.0.0 --port $PORT`) — сервис готов к развёртыванию на **Render.com** или **Hugging Face Spaces** (Docker).
+- 👉 **Веб-портал:** [https://polyguide.onrender.com](https://polyguide.onrender.com) *(Render, Docker)*
+- 👉 **Swagger UI (документация API):** [https://polyguide.onrender.com/docs](https://polyguide.onrender.com/docs)
+
+> 💡 На бесплатном тарифе Render сервер «засыпает» через 15 минут без обращений — при первом открытии может загружаться ~40–60 секунд. При каждом обновлении ветки `main` сервис пересобирается автоматически из `Dockerfile`.
 
 ---
 
