@@ -1,5 +1,6 @@
-# Веб-интерфейс
-streamlit>=1.38.0
+# Веб-сервер и API
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
 
 # Работа с PDF и документами
 pymupdf>=1.25.0

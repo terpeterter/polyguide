@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ПолиГид | Московский Политех — API каркас</title>
+    <style>
+        body {
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            max-width: 860px;
+            margin: 40px auto;
+            padding: 0 20px;
+            line-height: 1.5;
+            color: #1f2937;
+            background: #f8fafc;
+        }
+        .card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 20px 24px;
+            margin-bottom: 16px;
+        }
+        h1 { margin-top: 0; color: #0f172a; }
+        .badge {
+            display: inline-block;
+            background: #e0f2fe;
+            color: #0369a1;
+            padding: 2px 10px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+        button, a.btn {
+            background: #1d4ed8;
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+            padding: 8px 14px;
+            font-size: 14px;
+            cursor: pointer;
+            text-decoration: none;
+        }
+        button.secondary, a.btn.secondary { background: #334155; }
+        input {
+            padding: 8px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 14px;
+            width: min(100%, 360px);
+        }
+        pre {
+            background: #0f172a;
+            color: #e2e8f0;
+            padding: 14px;
+            border-radius: 8px;
+            overflow-x: auto;
+            font-size: 13px;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <span class="badge">Backend FastAPI активен</span>
+        <h1>🧭 ПолиГид (PolyGuide) | Московский Политех</h1>
+        <p>
+            Единый открытый портал для студентов, абитуриентов, родителей и сотрудников.
+            Сейчас здесь размещена минимальная стартовая страница для проверки раздачи статики и API.
+            Полноценный интерфейс Модуля 4 (<code>frontend/index.html</code>, <code>styles.css</code>, <code>app.js</code>) будет подключён поверх этих ручек.
+        </p>
+        <div class="actions">
+            <a class="btn" href="/docs">Открыть Swagger UI (/docs)</a>
+            <button class="secondary" type="button" onclick="checkGet('/api/health')">GET /api/health</button>
+            <button class="secondary" type="button" onclick="checkGet('/api/faq')">GET /api/faq</button>
+            <button class="secondary" type="button" onclick="checkGet('/api/contacts')">GET /api/contacts</button>
+            <button class="secondary" type="button" onclick="checkGet('/api/schedule?group=241-321')">GET /api/schedule</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>Быстрая проверка POST /api/ask</h3>
+        <div class="actions">
+            <input id="questionInput" type="text" value="Как оплатить обучение материнским капиталом?" placeholder="Введите вопрос...">
+            <button type="button" onclick="askQuestion()">Отправить в /api/ask</button>
+        </div>
+        <pre id="output">Нажмите любую кнопку выше, чтобы увидеть ответ API...</pre>
+    </div>
+
+    <script>
+        const output = document.getElementById("output");
+
+        async function checkGet(url) {
+            output.textContent = `Запрос GET ${url}...`;
+            try {
+                const res = await fetch(url);
+                const data = await res.json();
+                output.textContent = JSON.stringify(data, null, 2);
+            } catch (err) {
+                output.textContent = `Ошибка: ${err}`;
+            }
+        }
+
+        async function askQuestion() {
+            const question = document.getElementById("questionInput").value;
+            output.textContent = "Запрос POST /api/ask...";
+            try {
+                const res = await fetch("/api/ask", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ question, top_k: 3 })
+                });
+                const data = await res.json();
+                output.textContent = JSON.stringify(data, null, 2);
+            } catch (err) {
+                output.textContent = `Ошибка: ${err}`;
+            }
+        }
+    </script>
+</body>
+</html>
