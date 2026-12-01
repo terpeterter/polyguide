@@ -3,120 +3,224 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ПолиГид | Московский Политех — API каркас</title>
-    <style>
-        body {
-            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-            max-width: 860px;
-            margin: 40px auto;
-            padding: 0 20px;
-            line-height: 1.5;
-            color: #1f2937;
-            background: #f8fafc;
-        }
-        .card {
-            background: #ffffff;
-            border: 1px solid #e2e8f0;
-            border-radius: 10px;
-            padding: 20px 24px;
-            margin-bottom: 16px;
-        }
-        h1 { margin-top: 0; color: #0f172a; }
-        .badge {
-            display: inline-block;
-            background: #e0f2fe;
-            color: #0369a1;
-            padding: 2px 10px;
-            border-radius: 999px;
-            font-size: 13px;
-            font-weight: 600;
-        }
-        .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-        button, a.btn {
-            background: #1d4ed8;
-            color: #fff;
-            border: none;
-            border-radius: 6px;
-            padding: 8px 14px;
-            font-size: 14px;
-            cursor: pointer;
-            text-decoration: none;
-        }
-        button.secondary, a.btn.secondary { background: #334155; }
-        input {
-            padding: 8px 12px;
-            border: 1px solid #cbd5e1;
-            border-radius: 6px;
-            font-size: 14px;
-            width: min(100%, 360px);
-        }
-        pre {
-            background: #0f172a;
-            color: #e2e8f0;
-            padding: 14px;
-            border-radius: 8px;
-            overflow-x: auto;
-            font-size: 13px;
-            white-space: pre-wrap;
-        }
-    </style>
+    <title>ПолиГид | Московский Политех</title>
+    <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-    <div class="card">
-        <span class="badge">Backend FastAPI активен</span>
-        <h1>🧭 ПолиГид (PolyGuide) | Московский Политех</h1>
-        <p>
-            Единый открытый портал для студентов, абитуриентов, родителей и сотрудников.
-            Сейчас здесь размещена минимальная стартовая страница для проверки раздачи статики и API.
-            Полноценный интерфейс Модуля 4 (<code>frontend/index.html</code>, <code>styles.css</code>, <code>app.js</code>) будет подключён поверх этих ручек.
-        </p>
-        <div class="actions">
-            <a class="btn" href="/docs">Открыть Swagger UI (/docs)</a>
-            <button class="secondary" type="button" onclick="checkGet('/api/health')">GET /api/health</button>
-            <button class="secondary" type="button" onclick="checkGet('/api/faq')">GET /api/faq</button>
-            <button class="secondary" type="button" onclick="checkGet('/api/contacts')">GET /api/contacts</button>
-            <button class="secondary" type="button" onclick="checkGet('/api/schedule?group=241-321')">GET /api/schedule</button>
+    <header class="site-header">
+        <div class="container header-inner">
+            <div class="brand">
+                <span class="brand-icon" aria-hidden="true">🧭</span>
+                <div>
+                    <div class="brand-title">ПолиГид <span class="brand-sub">· Московский Политех</span></div>
+                    <div class="brand-caption">Единый навигатор для студентов, абитуриентов, родителей и сотрудников</div>
+                </div>
+            </div>
+
+            <div class="role-box">
+                <label for="roleSelect" class="role-label">Кто вы:</label>
+                <select id="roleSelect" class="role-select">
+                    <option value="student">🎓 Студент</option>
+                    <option value="applicant">🎒 Абитуриент</option>
+                    <option value="parent">👨‍👩‍👧 Родитель</option>
+                    <option value="staff">🏛️ Сотрудник / Гость</option>
+                </select>
+            </div>
         </div>
-    </div>
 
-    <div class="card">
-        <h3>Быстрая проверка POST /api/ask</h3>
-        <div class="actions">
-            <input id="questionInput" type="text" value="Как оплатить обучение материнским капиталом?" placeholder="Введите вопрос...">
-            <button type="button" onclick="askQuestion()">Отправить в /api/ask</button>
+        <nav class="tabs-bar" aria-label="Разделы портала">
+            <div class="container tabs-inner">
+                <button class="tab-btn active" type="button" data-tab="home">🏛️ Инфоцентр</button>
+                <button class="tab-btn" type="button" data-tab="schedule">📅 Расписание</button>
+                <button class="tab-btn" type="button" data-tab="wiki">📚 База знаний и контакты</button>
+                <button class="tab-btn" type="button" data-tab="assistant">🤖 ИИ-Консультант</button>
+            </div>
+        </nav>
+    </header>
+
+    <main class="container main-content">
+        <!-- Вкладка 1: Инфоцентр кампуса -->
+        <section id="tab-home" class="tab-panel active">
+            <div class="hero-card">
+                <div class="hero-text">
+                    <h1>Единая точка входа Московского Политеха</h1>
+                    <p>Расписание занятий в реальном времени, проверенные регламенты, контакты служб университета и умный ИИ-поиск по документам.</p>
+                </div>
+                <div class="hero-status" id="systemStatusBadge">Проверка статуса API...</div>
+            </div>
+
+            <div id="roleSpotlight" class="spotlight-card"></div>
+
+            <div id="homeTodayScheduleWrap" class="section-block hidden">
+                <div class="section-head">
+                    <h2 id="homeTodayTitle">📅 Пары на сегодня</h2>
+                    <button class="link-btn" type="button" data-goto-tab="schedule">Открыть полное расписание →</button>
+                </div>
+                <div id="homeTodaySchedule" class="lessons-grid"></div>
+            </div>
+
+            <div class="section-block">
+                <h2>🎯 Направления портала</h2>
+                <div class="cards-3">
+                    <article class="info-card">
+                        <h3>🎓 Студентам</h3>
+                        <ul>
+                            <li>Живое расписание и звонки</li>
+                            <li>БРС, зачёты, сессия и пересдачи</li>
+                            <li>Стипендии и материальная помощь</li>
+                            <li>Проектная деятельность (ДМ2026)</li>
+                        </ul>
+                        <button class="card-action" type="button" data-goto-tab="schedule">Перейти к расписанию</button>
+                    </article>
+                    <article class="info-card">
+                        <h3>🎒 Абитуриентам</h3>
+                        <ul>
+                            <li>Способы подачи документов</li>
+                            <li>Перечень документов для приёма</li>
+                            <li>Дни открытых дверей</li>
+                            <li>Общежития на время экзаменов</li>
+                        </ul>
+                        <button class="card-action" type="button" data-goto-tab="wiki" data-faq-query="поступлен">Вопросы по приёму</button>
+                    </article>
+                    <article class="info-card">
+                        <h3>👨‍👩‍👧 Родителям</h3>
+                        <ul>
+                            <li>Оплата обучения материнским капиталом</li>
+                            <li>Налоговый вычет 13%</li>
+                            <li>Оплата по семестрам и рассрочка</li>
+                            <li>Отсрочка от призыва и контакты</li>
+                        </ul>
+                        <button class="card-action" type="button" data-goto-tab="wiki" data-faq-query="материн">Условия и оплата</button>
+                    </article>
+                </div>
+            </div>
+
+            <div class="section-block">
+                <h2>📍 Основные корпуса кампуса</h2>
+                <div class="cards-3">
+                    <div class="campus-card">
+                        <strong>Главный корпус (Б. Семёновская)</strong>
+                        <p>ул. Большая Семёновская, д. 38 · м. Электрозаводская</p>
+                    </div>
+                    <div class="campus-card">
+                        <strong>Корпус на Автозаводской</strong>
+                        <p>ул. Автозаводская, д. 16 · м. Автозаводская</p>
+                    </div>
+                    <div class="campus-card">
+                        <strong>Корпус на Прянишникова</strong>
+                        <p>ул. Прянишникова, д. 2А · м. Тимирязевская</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Вкладка 2: Расписание занятий -->
+        <section id="tab-schedule" class="tab-panel">
+            <div class="section-head">
+                <div>
+                    <h2>📅 Расписание учебных занятий</h2>
+                    <p class="muted" id="scheduleStatusText">Загрузка статуса расписания...</p>
+                </div>
+            </div>
+
+            <div class="controls-bar">
+                <div class="control-group">
+                    <label for="groupFilterInput">Быстрый фильтр группы</label>
+                    <input id="groupFilterInput" type="text" placeholder="Например: 241-321" autocomplete="off">
+                </div>
+                <div class="control-group">
+                    <label for="groupSelect">Академическая группа</label>
+                    <select id="groupSelect"></select>
+                </div>
+                <div class="control-group">
+                    <label for="daySelect">День недели</label>
+                    <select id="daySelect">
+                        <option value="ALL">Вся неделя</option>
+                        <option value="Понедельник">Понедельник</option>
+                        <option value="Вторник">Вторник</option>
+                        <option value="Среда">Среда</option>
+                        <option value="Четверг">Четверг</option>
+                        <option value="Пятница">Пятница</option>
+                        <option value="Суббота">Суббота</option>
+                    </select>
+                </div>
+                <div class="control-group">
+                    <label for="sessionSelect">Режим</label>
+                    <select id="sessionSelect">
+                        <option value="0">Учебный семестр</option>
+                        <option value="1">Экзаменационная сессия</option>
+                    </select>
+                </div>
+            </div>
+
+            <div id="scheduleContainer" class="schedule-results">
+                <div class="empty-state">Загрузка расписания...</div>
+            </div>
+        </section>
+
+        <!-- Вкладка 3: База знаний и контакты -->
+        <section id="tab-wiki" class="tab-panel">
+            <div class="section-head">
+                <div>
+                    <h2>📚 База знаний и контакты служб</h2>
+                    <p class="muted">Проверенные ответы по официальным правилам вуза и актуальные контакты подразделений</p>
+                </div>
+            </div>
+
+            <div class="search-row">
+                <input id="wikiSearchInput" type="search" placeholder="Поиск по базе знаний и контактам (например: стипендия, общежитие, вычет, справка)...">
+            </div>
+
+            <div id="faqCategoryPills" class="pills-row"></div>
+            <div id="faqList" class="faq-list">
+                <div class="empty-state">Загрузка базы знаний...</div>
+            </div>
+
+            <div class="section-block">
+                <h3>🏢 Контакты подразделений университета</h3>
+                <div id="contactsGrid" class="contacts-grid">
+                    <div class="empty-state">Загрузка контактов...</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Вкладка 4: ИИ-Консультант -->
+        <section id="tab-assistant" class="tab-panel">
+            <div class="section-head">
+                <div>
+                    <h2>🤖 Интеллектуальный ИИ-консультант</h2>
+                    <p class="muted">Отвечает на вопросы на основе документов базы знаний с указанием первоисточников</p>
+                </div>
+            </div>
+
+            <div class="chips-row" id="quickQuestionsRow">
+                <button class="chip-btn" type="button" data-question="Как получить справку об обучении?">Как получить справку об обучении?</button>
+                <button class="chip-btn" type="button" data-question="Как оплатить обучение материнским капиталом?">Оплата материнским капиталом</button>
+                <button class="chip-btn" type="button" data-question="Сколько баллов нужно по проектной деятельности?">Баллы по проектной деятельности</button>
+                <button class="chip-btn" type="button" data-question="Какие документы нужны для заселения в общежитие?">Заселение в общежитие</button>
+            </div>
+
+            <div class="chat-box">
+                <div id="chatMessages" class="chat-messages"></div>
+                <form id="chatForm" class="chat-form">
+                    <input id="chatInput" type="text" placeholder="Задайте вопрос по поступлению, учёбе, стипендиям или общежитию..." required maxlength="1000" autocomplete="off">
+                    <button id="chatSubmitBtn" type="submit">Спросить</button>
+                </form>
+            </div>
+        </section>
+    </main>
+
+    <footer class="site-footer">
+        <div class="container footer-inner">
+            <span>🧭 ПолиГид (PolyGuide) · Московский Политех · 2026</span>
+            <div class="footer-links">
+                <a href="https://mospolytech.ru/" target="_blank" rel="noopener noreferrer">mospolytech.ru</a>
+                <a href="https://rasp.dmami.ru/" target="_blank" rel="noopener noreferrer">rasp.dmami.ru</a>
+                <a href="/docs" target="_blank" rel="noopener noreferrer">API Docs (/docs)</a>
+            </div>
         </div>
-        <pre id="output">Нажмите любую кнопку выше, чтобы увидеть ответ API...</pre>
-    </div>
+    </footer>
 
-    <script>
-        const output = document.getElementById("output");
-
-        async function checkGet(url) {
-            output.textContent = `Запрос GET ${url}...`;
-            try {
-                const res = await fetch(url);
-                const data = await res.json();
-                output.textContent = JSON.stringify(data, null, 2);
-            } catch (err) {
-                output.textContent = `Ошибка: ${err}`;
-            }
-        }
-
-        async function askQuestion() {
-            const question = document.getElementById("questionInput").value;
-            output.textContent = "Запрос POST /api/ask...";
-            try {
-                const res = await fetch("/api/ask", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ question, top_k: 3 })
-                });
-                const data = await res.json();
-                output.textContent = JSON.stringify(data, null, 2);
-            } catch (err) {
-                output.textContent = `Ошибка: ${err}`;
-            }
-        }
-    </script>
+    <script src="app.js" defer></script>
 </body>
 </html>
