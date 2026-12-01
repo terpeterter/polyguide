@@ -37,6 +37,8 @@ const state = {
     selectedDay: getDefaultDayName(),
     session: 0,
     scheduleCache: new Map(),
+    scheduleReqId: 0,
+    todayReqId: 0,
     faqCategories: [],
     contacts: [],
     selectedFaqCategory: "ALL",
@@ -193,11 +195,15 @@ async function renderHomeTodaySchedule() {
 
     wrap.classList.remove("hidden");
     const todayName = getDefaultDayName();
+    const reqId = ++state.todayReqId;
     titleEl.textContent = `📅 Пары на ${todayName.toLowerCase()} (группа ${state.selectedGroup})`;
     container.innerHTML = `<div class="empty-state">Загрузка расписания на сегодня...</div>`;
 
     try {
         const data = await fetchWeekSchedule(state.selectedGroup, 0);
+        if (reqId !== state.todayReqId) {
+            return;
+        }
         const lessons = (data.days && data.days[todayName]) || [];
         if (lessons.length === 0) {
             container.innerHTML = `<div class="empty-state">На ${escapeHtml(todayName)} занятий нет.</div>`;
@@ -205,6 +211,9 @@ async function renderHomeTodaySchedule() {
         }
         container.innerHTML = lessons.map(renderLessonCard).join("");
     } catch (err) {
+        if (reqId !== state.todayReqId) {
+            return;
+        }
         container.innerHTML = `<div class="empty-state">Не удалось загрузить расписание: ${escapeHtml(err.message)}</div>`;
     }
 }
@@ -236,10 +245,14 @@ async function loadScheduleView() {
         return;
     }
 
+    const reqId = ++state.scheduleReqId;
     container.innerHTML = `<div class="empty-state">Загрузка расписания для группы ${escapeHtml(state.selectedGroup)}...</div>`;
 
     try {
         const data = await fetchWeekSchedule(state.selectedGroup, state.session);
+        if (reqId !== state.scheduleReqId) {
+            return;
+        }
         statusText.textContent = data.is_online
             ? `🟢 Онлайн-данные rasp.dmami.ru · Группа ${data.group}`
             : `🟡 Локальный кэш расписания · Группа ${data.group}`;
@@ -267,11 +280,17 @@ async function loadScheduleView() {
         }
 
         if (renderedSections === 0) {
-            container.innerHTML = `<div class="empty-state">Занятий для группы ${escapeHtml(state.selectedGroup)} не найдено.</div>`;
+            const hint = state.session === 0
+                ? " Если группа заочная или модульная, попробуйте переключить режим на «Экзаменационная сессия»."
+                : "";
+            container.innerHTML = `<div class="empty-state">Занятий для группы ${escapeHtml(state.selectedGroup)} не найдено.${hint}</div>`;
             return;
         }
         container.innerHTML = htmlParts.join("");
     } catch (err) {
+        if (reqId !== state.scheduleReqId) {
+            return;
+        }
         statusText.textContent = "⚠️ Ошибка загрузки расписания";
         container.innerHTML = `<div class="empty-state">Ошибка: ${escapeHtml(err.message)}</div>`;
     }

@@ -10,8 +10,10 @@
 
 import json
 import re
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime
 from typing import List, Dict, Optional
 
 
@@ -187,9 +189,21 @@ class ScheduleService:
         self._groups_cache = list(MOCK_SCHEDULE.keys()) + [g for g in DEFAULT_POPULAR_GROUPS if g not in MOCK_SCHEDULE]
         return self._groups_cache
 
+    def _resolve_day_name(self, day_key: str) -> Optional[str]:
+        """Преобразует индекс дня ('1'..'7') или дату ('YYYY-MM-DD') в день недели."""
+        key_str = str(day_key).strip()
+        if key_str in DAY_MAPPING:
+            return DAY_MAPPING[key_str]
+        try:
+            dt = datetime.strptime(key_str, "%Y-%m-%d")
+            return DAY_MAPPING.get(str(dt.weekday() + 1))
+        except ValueError:
+            return None
+
     def _fetch_from_api(self, group: str, session: int = 0) -> Dict[str, List[Lesson]]:
         """Запрос недельного расписания группы из API rasp.dmami.ru."""
-        url = f"{self.api_url}?group={group}&session={session}"
+        query = urllib.parse.urlencode({"group": group, "session": session})
+        url = f"{self.api_url}?{query}"
         req = urllib.request.Request(
             url,
             headers={
@@ -201,13 +215,14 @@ class ScheduleService:
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:
             data = json.loads(resp.read().decode('utf-8'))
             if data.get('status') != 'ok':
-                return {}
+                self._is_online = True
+                return {d: [] for d in DAYS_ORDER} if group not in MOCK_SCHEDULE else {}
 
             grid = data.get('grid', {})
             result: Dict[str, List[Lesson]] = {d: [] for d in DAYS_ORDER}
 
             for day_idx, pairs in grid.items():
-                day_name = DAY_MAPPING.get(str(day_idx))
+                day_name = self._resolve_day_name(str(day_idx))
                 if not day_name:
                     continue
 
@@ -221,7 +236,7 @@ class ScheduleService:
                     for item in lesson_list:
                         subject = item.get('sbj', 'Без названия')
                         l_type = item.get('type', 'Занятие')
-                        teacher = item.get('teacher', 'Преподаватель не указан')
+                        teacher = (item.get('teacher') or '').strip() or 'Преподаватель не указан'
                         location = item.get('location', '')
                         dates = item.get('dts', '')
                         e_link = item.get('e_link')
@@ -246,6 +261,8 @@ class ScheduleService:
                                 e_link=e_link
                             )
                         )
+            for day_lessons in result.values():
+                day_lessons.sort(key=lambda l: (l.number, l.dates or ""))
             self._is_online = True
             return result
 
