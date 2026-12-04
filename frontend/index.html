@@ -4,6 +4,21 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ПолиГид | Московский Политех</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem("polyguide_theme");
+                if (t === "dark" || t === "arzamas") {
+                    document.documentElement.dataset.theme = t;
+                }
+            } catch (e) {
+                // Игнорируем недоступность localStorage
+            }
+        })();
+    </script>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -17,14 +32,39 @@
                 </div>
             </div>
 
-            <div class="role-box">
-                <label for="roleSelect" class="role-label">Кто вы:</label>
-                <select id="roleSelect" class="role-select">
-                    <option value="student">🎓 Студент</option>
-                    <option value="applicant">🎒 Абитуриент</option>
-                    <option value="parent">👨‍👩‍👧 Родитель</option>
-                    <option value="staff">🏛️ Сотрудник / Гость</option>
-                </select>
+            <div class="header-search-wrap" id="globalSearchWrap">
+                <span class="header-search-icon" aria-hidden="true">🔍</span>
+                <input
+                    id="globalSearchInput"
+                    type="search"
+                    placeholder="Поиск по базе знаний, контактам или вопрос ИИ..."
+                    autocomplete="off"
+                    aria-label="Глобальный поиск по порталу"
+                >
+                <div id="globalSearchResults" class="search-dropdown hidden" role="listbox"></div>
+            </div>
+
+            <div class="header-controls">
+                <div class="role-box">
+                    <label for="roleSelect" class="role-label">Кто вы:</label>
+                    <select id="roleSelect" class="role-select">
+                        <option value="student">🎓 Студент</option>
+                        <option value="applicant">🎒 Абитуриент</option>
+                        <option value="parent">👨‍👩‍👧 Родитель</option>
+                        <option value="staff">🏛️ Сотрудник / Гость</option>
+                    </select>
+                </div>
+                <button
+                    id="themeToggleBtn"
+                    class="theme-toggle-btn"
+                    type="button"
+                    aria-label="Переключить тему оформления"
+                    aria-pressed="false"
+                    title="Переключить светлую / тёмную тему"
+                >
+                    <span id="themeToggleIcon" aria-hidden="true">🌙</span>
+                    <span id="themeToggleLabel">Тёмная</span>
+                </button>
             </div>
         </div>
 
@@ -42,11 +82,36 @@
         <!-- Вкладка 1: Инфоцентр кампуса -->
         <section id="tab-home" class="tab-panel active">
             <div class="hero-card">
-                <div class="hero-text">
-                    <h1>Единая точка входа Московского Политеха</h1>
-                    <p>Расписание занятий в реальном времени, проверенные регламенты, контакты служб университета и умный ИИ-поиск по документам.</p>
+                <div class="hero-top-row">
+                    <div class="hero-text">
+                        <span class="hero-eyebrow">Портал кампуса · 2026</span>
+                        <h1>Единая точка входа Московского Политеха</h1>
+                        <p>Расписание занятий в реальном времени, проверенные регламенты, контакты служб университета и умный ИИ-поиск по документам.</p>
+                    </div>
+                    <div class="hero-status" id="systemStatusBadge">
+                        <span class="status-dot" aria-hidden="true"></span>
+                        <span id="systemStatusText">Проверка статуса API...</span>
+                    </div>
                 </div>
-                <div class="hero-status" id="systemStatusBadge">Проверка статуса API...</div>
+
+                <div class="hero-metrics" id="heroMetrics">
+                    <div class="hero-metric-pill">
+                        <span class="hero-metric-val" id="metricChunks">—</span>
+                        <span class="hero-metric-lbl">Фрагментов регламентов</span>
+                    </div>
+                    <div class="hero-metric-pill">
+                        <span class="hero-metric-val" id="metricGroups">—</span>
+                        <span class="hero-metric-lbl">Учебных групп</span>
+                    </div>
+                    <div class="hero-metric-pill">
+                        <span class="hero-metric-val" id="metricFaq">—</span>
+                        <span class="hero-metric-lbl">Ответов в базе знаний</span>
+                    </div>
+                    <div class="hero-metric-pill">
+                        <span class="hero-metric-val" id="metricContacts">—</span>
+                        <span class="hero-metric-lbl">Подразделений и служб</span>
+                    </div>
+                </div>
             </div>
 
             <div id="roleSpotlight" class="spotlight-card"></div>
@@ -60,54 +125,70 @@
             </div>
 
             <div class="section-block">
-                <h2>🎯 Направления портала</h2>
+                <div class="section-head">
+                    <h2>🎯 Направления портала</h2>
+                </div>
                 <div class="cards-3">
                     <article class="info-card">
-                        <h3>🎓 Студентам</h3>
+                        <div class="card-icon-badge accent-blue" aria-hidden="true">🎓</div>
+                        <h3>Студентам</h3>
                         <ul>
                             <li>Живое расписание и звонки</li>
                             <li>БРС, зачёты, сессия и пересдачи</li>
                             <li>Стипендии и материальная помощь</li>
                             <li>Проектная деятельность (ДМ2026)</li>
                         </ul>
-                        <button class="card-action" type="button" data-goto-tab="schedule">Перейти к расписанию</button>
+                        <button class="card-action" type="button" data-goto-tab="schedule">Перейти к расписанию →</button>
                     </article>
                     <article class="info-card">
-                        <h3>🎒 Абитуриентам</h3>
+                        <div class="card-icon-badge accent-emerald" aria-hidden="true">🎒</div>
+                        <h3>Абитуриентам</h3>
                         <ul>
                             <li>Способы подачи документов</li>
                             <li>Перечень документов для приёма</li>
                             <li>Дни открытых дверей</li>
                             <li>Общежития на время экзаменов</li>
                         </ul>
-                        <button class="card-action" type="button" data-goto-tab="wiki" data-faq-query="поступлен">Вопросы по приёму</button>
+                        <button class="card-action" type="button" data-goto-tab="wiki" data-faq-query="поступлен">Вопросы по приёму →</button>
                     </article>
                     <article class="info-card">
-                        <h3>👨‍👩‍👧 Родителям</h3>
+                        <div class="card-icon-badge accent-violet" aria-hidden="true">👨‍👩‍👧</div>
+                        <h3>Родителям</h3>
                         <ul>
                             <li>Оплата обучения материнским капиталом</li>
                             <li>Налоговый вычет 13%</li>
                             <li>Оплата по семестрам и рассрочка</li>
                             <li>Отсрочка от призыва и контакты</li>
                         </ul>
-                        <button class="card-action" type="button" data-goto-tab="wiki" data-faq-query="материн">Условия и оплата</button>
+                        <button class="card-action" type="button" data-goto-tab="wiki" data-faq-query="материн">Условия и оплата →</button>
                     </article>
                 </div>
             </div>
 
             <div class="section-block">
-                <h2>📍 Основные корпуса кампуса</h2>
+                <div class="section-head">
+                    <h2>📍 Основные корпуса кампуса</h2>
+                </div>
                 <div class="cards-3">
                     <div class="campus-card">
-                        <strong>Главный корпус (Б. Семёновская)</strong>
+                        <div class="campus-card-head">
+                            <span class="campus-pin" aria-hidden="true">🏛️</span>
+                            <strong>Главный корпус (Б. Семёновская)</strong>
+                        </div>
                         <p>ул. Большая Семёновская, д. 38 · м. Электрозаводская</p>
                     </div>
                     <div class="campus-card">
-                        <strong>Корпус на Автозаводской</strong>
+                        <div class="campus-card-head">
+                            <span class="campus-pin" aria-hidden="true">⚙️</span>
+                            <strong>Корпус на Автозаводской</strong>
+                        </div>
                         <p>ул. Автозаводская, д. 16 · м. Автозаводская</p>
                     </div>
                     <div class="campus-card">
-                        <strong>Корпус на Прянишникова</strong>
+                        <div class="campus-card-head">
+                            <span class="campus-pin" aria-hidden="true">🎨</span>
+                            <strong>Корпус на Прянишникова</strong>
+                        </div>
                         <p>ул. Прянишникова, д. 2А · м. Тимирязевская</p>
                     </div>
                 </div>
@@ -121,7 +202,12 @@
                     <h2>📅 Расписание учебных занятий</h2>
                     <p class="muted" id="scheduleStatusText">Загрузка статуса расписания...</p>
                 </div>
+                <button id="exportIcsBtn" class="secondary-btn" type="button" title="Скачать расписание для Google / Apple Календаря">
+                    📥 Экспорт в календарь (.ics)
+                </button>
             </div>
+
+            <div id="currentPairBanner" class="current-pair-banner hidden"></div>
 
             <div class="controls-bar">
                 <div class="control-group">
@@ -142,6 +228,15 @@
                         <option value="Четверг">Четверг</option>
                         <option value="Пятница">Пятница</option>
                         <option value="Суббота">Суббота</option>
+                    </select>
+                </div>
+                <div class="control-group">
+                    <label for="weekModeSelect">Учебная неделя</label>
+                    <select id="weekModeSelect">
+                        <option value="current">Текущая неделя</option>
+                        <option value="next">Следующая неделя</option>
+                        <option value="prev">Прошлая неделя</option>
+                        <option value="all">Все даты семестра</option>
                     </select>
                 </div>
                 <div class="control-group">
@@ -170,6 +265,7 @@
             <div class="search-row">
                 <input id="wikiSearchInput" type="search" placeholder="Поиск по базе знаний и контактам (например: стипендия, общежитие, вычет, справка)...">
             </div>
+            <div id="wikiEasterEggBanner" class="easter-egg-banner hidden"></div>
 
             <div id="faqCategoryPills" class="pills-row"></div>
             <div id="faqList" class="faq-list">
@@ -209,6 +305,81 @@
             </div>
         </section>
     </main>
+
+    <!-- Плавающий виджет ИИ-консультанта справа снизу -->
+    <button
+        id="floatingAiFab"
+        class="floating-ai-fab"
+        type="button"
+        aria-label="Открыть диалоговое окно ИИ-консультанта"
+        aria-expanded="false"
+    >
+        <span class="fab-pulse" aria-hidden="true"></span>
+        <span class="fab-icon" aria-hidden="true">🤖</span>
+        <span class="fab-label">ПолиГид AI</span>
+    </button>
+
+    <div
+        id="floatingAiWindow"
+        class="floating-ai-window hidden"
+        role="dialog"
+        aria-label="Диалоговое окно ИИ-консультанта ПолиГид"
+    >
+        <div class="floating-resize-edge edge-n" data-resize="n"></div>
+        <div class="floating-resize-edge edge-s" data-resize="s"></div>
+        <div class="floating-resize-edge edge-e" data-resize="e"></div>
+        <div class="floating-resize-edge edge-w" data-resize="w"></div>
+        <div class="floating-resize-corner corner-nw" data-resize="nw" title="Потяните для изменения размера"></div>
+        <div class="floating-resize-corner corner-ne" data-resize="ne" title="Потяните для изменения размера"></div>
+        <div class="floating-resize-corner corner-sw" data-resize="sw" title="Потяните для изменения размера"></div>
+        <div class="floating-resize-corner corner-se" data-resize="se" title="Потяните для изменения размера" aria-hidden="true">◢</div>
+
+        <div class="floating-ai-header" id="floatingAiHeader">
+            <div class="floating-ai-title-wrap">
+                <span class="floating-ai-avatar" aria-hidden="true">🤖</span>
+                <div>
+                    <div class="floating-ai-title">ПолиГид AI</div>
+                    <div class="floating-ai-sub">Онлайн-консультант · RAG</div>
+                </div>
+            </div>
+            <div class="floating-ai-actions">
+                <button
+                    id="floatingAiMaxBtn"
+                    class="floating-icon-btn"
+                    type="button"
+                    title="Развернуть / Восстановить"
+                    aria-label="Развернуть окно диалога"
+                >⤢</button>
+                <button
+                    id="floatingAiCloseBtn"
+                    class="floating-icon-btn"
+                    type="button"
+                    title="Закрыть окно"
+                    aria-label="Закрыть окно диалога"
+                >✕</button>
+            </div>
+        </div>
+
+        <div id="floatingChatMessages" class="floating-chat-messages"></div>
+
+        <div class="floating-chips-row">
+            <button class="chip-btn" type="button" data-floating-question="Как получить справку об обучении?">📄 Справка об обучении</button>
+            <button class="chip-btn" type="button" data-floating-question="Сколько баллов нужно по проектной деятельности?">🚀 Баллы по ПД</button>
+            <button class="chip-btn" type="button" data-floating-question="Какие документы нужны для заселения в общежитие?">🏠 Общежитие</button>
+        </div>
+
+        <form id="floatingChatForm" class="floating-chat-form">
+            <input
+                id="floatingChatInput"
+                type="text"
+                placeholder="Задайте вопрос по регламентам вуза..."
+                required
+                maxlength="1000"
+                autocomplete="off"
+            >
+            <button id="floatingChatSubmitBtn" type="submit" aria-label="Отправить вопрос">➤</button>
+        </form>
+    </div>
 
     <footer class="site-footer">
         <div class="container footer-inner">
