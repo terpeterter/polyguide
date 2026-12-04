@@ -1,4 +1,4 @@
-"""Модуль загрузки и нарезки документов.
+"""Модуль загрузки и нарезки документов.Загрузка, очистка и смысловая нарезка документов для базы знаний.
 
 Ответственный разработчик: Разработчик 2 (Загрузка данных)
 Задача:
@@ -7,98 +7,157 @@
 3. Вернуть список объектов Chunk.
 """
 
-import os
-import sys
-from typing import List
+from pathlib import Path
+import re
+from typing import List, Optional
+
 import pymupdf  # PyMuPDF
 
-# Добавляем корень проекта в путь поиска модулей
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from core import Chunk
 
 
-def load_text_file(file_path: str) -> List[Chunk]:
-    """Чтение .txt и .md файлов."""
-    filename = os.path.basename(file_path)
-    with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-        text = f.read()
-
-    # Простая разбивка по абзацам (заготовка)
-    paragraphs = [p.strip() for p in text.split("\n\n") if len(p.strip()) > 30]
-    return [Chunk(text=p, source=filename) for p in paragraphs]
+# Служебные файлы и папки, не предназначенные для студенческой базы знаний.
+IGNORED_FILES = {"readme.md", ".gitkeep", ".gitignore"}
+EXCLUDED_KEYWORDS = ("распоряжение", "приказ", "бюрократ", "bureaucracy", "archive")
+SUPPORTED_EXTENSIONS = {".pdf", ".md", ".txt"}
 
 
-def load_pdf_file(file_path: str) -> List[Chunk]:
-    """Чтение .pdf файлов постранично."""
-    filename = os.path.basename(file_path)
-    chunks = []
-    doc = pymupdf.open(file_path)
+def clean_text(text: str) -> str:
+    """Нормализует извлечённый текст, сохраняя абзацы и структуру списков."""
+    text = text.replace("\x00", "").replace("\u00ad", "")
+    # Переносы внутри слов часто появляются при извлечении из PDF.
+    text = re.sub(r"(?<=\w)-\s*\n\s*(?=\w)", "", text)
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = [re.sub(r"[\t\f\v ]+", " ", line).strip() for line in text.split("\n")]
+    cleaned = "\n".join(lines)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
 
-    for page_num in range(len(doc)):
-        page = doc[page_num]
-        text = page.get_text().strip()
-        if text:
-            chunks.append(Chunk(text=text, source=filename, page=page_num + 1))
 
-    doc.close()
+def _word_count(text: str) -> int:
+    return len(re.findall(r"\S+", text))
+
+
+def _split_oversized_block(block: str, max_words: int) -> List[str]:
+    """Делит крупный абзац по предложениям, а длинные предложения — по словам."""
+    sentences = re.split(r"(?<=[.!?…])\s+(?=[А-ЯЁA-Z0-9«\"(])", block)
+    pieces: List[str] = []
+    current: List[str] = []
+    current_words = 0
+
+    def flush() -> None:
+        nonlocal current, current_words
+        if current:
+            pieces.append(" ".join(current))
+            current, current_words = [], 0
+
+    for sentence in sentences:
+        words = sentence.split()
+        if len(words) > max_words:
+            flush()
+            for start in range(0, len(words), max_words):
+                pieces.append(" ".join(words[start:start + max_words]))
+            continue
+        if current and current_words + len(words) > max_words:
+            flush()
+        current.append(sentence)
+        current_words += len(words)
+    flush()
+    return pieces
+
+
+def _semantic_chunks(
+    text: str,
+    source: str,
+    page: Optional[int] = None,
+    target_words: int = 400,
+    max_words: int = 500,
+) -> List[Chunk]:
+    """Собирает соседние абзацы в чанки, не разрывая смысловые границы без нужды."""
+    if target_words < 1 or max_words < target_words:
+        raise ValueError("Ожидается 1 <= target_words <= max_words")
+
+    blocks = [part.strip() for part in re.split(r"\n\s*\n", clean_text(text)) if part.strip()]
+    chunks: List[Chunk] = []
+    current: List[str] = []
+    current_words = 0
+
+    def flush() -> None:
+        nonlocal current, current_words
+        if current:
+            chunks.append(Chunk(text="\n\n".join(current), source=source, page=page))
+            current, current_words = [], 0
+
+    for block in blocks:
+        parts = [block] if _word_count(block) <= max_words else _split_oversized_block(block, max_words)
+        for part in parts:
+            count = _word_count(part)
+            if current and current_words + count > max_words:
+                flush()
+            current.append(part)
+            current_words += count
+            if current_words >= target_words:
+                flush()
+    flush()
     return chunks
 
 
-# Служебные и системные файлы, исключаемые из базы знаний
-IGNORED_FILES = {
-    "readme.md",
-    ".gitkeep",
-    ".gitignore",
-}
+def load_text_file(file_path: str, target_words: int = 400, max_words: int = 500) -> List[Chunk]:
+    """Читает .txt/.md и возвращает смысловые фрагменты с именем источника."""
+    path = Path(file_path)
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    return _semantic_chunks(text, path.name, target_words=target_words, max_words=max_words)
 
-# Ключевые слова для исключения бюрократических документов и приказов из студенческого поиска
-EXCLUDED_KEYWORDS = [
-    "распоряжение",
-    "приказ",
-    "бюрократ",
-    "bureaucracy",
-    "archive",
-]
+
+def load_pdf_file(file_path: str, target_words: int = 400, max_words: int = 500) -> List[Chunk]:
+    """Извлекает PDF постранично и сохраняет номер страницы у каждого чанка."""
+    path = Path(file_path)
+    chunks: List[Chunk] = []
+    with pymupdf.open(path) as document:
+        for page_number, page in enumerate(document, start=1):
+            chunks.extend(
+                _semantic_chunks(
+                    page.get_text("text"), path.name, page=page_number,
+                    target_words=target_words, max_words=max_words,
+                )
+            )
+    return chunks
+
+
+def _is_excluded(path: Path, exclude_bureaucracy: bool) -> bool:
+    if path.name.startswith(".") or path.name.lower() in IGNORED_FILES:
+        return True
+    if exclude_bureaucracy:
+        searchable_name = "/".join(path.parts).lower()
+        return any(keyword in searchable_name for keyword in EXCLUDED_KEYWORDS)
+    return False
 
 
 def load_all_documents(
     folder_path: str = "data/documents",
-    exclude_bureaucracy: bool = True
+    exclude_bureaucracy: bool = True,
+    target_words: int = 400,
+    max_words: int = 500,
 ) -> List[Chunk]:
-    """Основная функция: загружает все поддерживаемые файлы из папки.
+    """Рекурсивно загружает PDF/MD/TXT из папки и нарезает их на чанки."""
+    folder = Path(folder_path)
+    if not folder.is_dir():
+        return []
 
-    Бюрократические документы, регламенты ректората и служебные файлы
-    отфильтровываются или хранятся отдельно в data/bureaucracy/.
-    """
-    all_chunks = []
-    if not os.path.exists(folder_path):
-        return all_chunks
-
-    for filename in os.listdir(folder_path):
-        full_path = os.path.join(folder_path, filename)
-        if not os.path.isfile(full_path):
+    all_chunks: List[Chunk] = []
+    for path in sorted(folder.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in SUPPORTED_EXTENSIONS:
             continue
-
-        # Пропуск скрытых и служебных файлов (например, README.md)
-        if filename.startswith(".") or filename.lower() in IGNORED_FILES:
+        if _is_excluded(path.relative_to(folder), exclude_bureaucracy):
             continue
-
-        # Фильтрация бюрократических документов из студенческой базы
-        if exclude_bureaucracy:
-            lower_name = filename.lower()
-            if any(keyword in lower_name for keyword in EXCLUDED_KEYWORDS):
-                continue
-
-        if filename.endswith((".txt", ".md")):
-            all_chunks.extend(load_text_file(full_path))
-        elif filename.endswith(".pdf"):
-            all_chunks.extend(load_pdf_file(full_path))
-
+        if path.suffix.lower() == ".pdf":
+            all_chunks.extend(load_pdf_file(str(path), target_words, max_words))
+        else:
+            all_chunks.extend(load_text_file(str(path), target_words, max_words))
     return all_chunks
 
 
 if __name__ == "__main__":
-    # Быстрый тест модуля при запуске напрямую
     chunks = load_all_documents()
     print(f"Загружено фрагментов: {len(chunks)}")
     if chunks:
