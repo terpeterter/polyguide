@@ -1,6 +1,6 @@
 # AGENTS.md
 
-PolyGuide (ПолиГид) — campus info portal for Moscow Polytech: FastAPI backend + vanilla JS frontend + BM25 RAG assistant. One Python app; the frontend is static files served by the same process. No build step, no test suite, no CI.
+PolyGuide (ПолиГид) — campus info portal for Moscow Polytech: FastAPI backend + vanilla JS frontend + BM25 RAG assistant. One Python app; the frontend is static files served by the same process. No build step or CI; the offline pytest suite lives in `tests/`.
 
 ## Run & verify
 
@@ -12,8 +12,9 @@ PolyGuide (ПолиГид) — campus info portal for Moscow Polytech: FastAPI b
 - Ports `8501–8601` are often reserved on Windows — use `8000`.
 - No `.env` needed: without `LLM_API_KEY` the assistant runs in debug mode (returns retrieved fragments). That is the intended current behaviour.
 - Frontend has no build/watch step: `frontend/` is mounted at `/`, API at `/api/*`, same origin, relative `fetch` paths in `app.js`.
-- No tests exist (empty `tests/`, no pytest/lint/CI config). Verify by starting the server and hitting endpoints:
-  - `GET /api/health` → `{"status":"ok","chunks_loaded":94,...}` (on `doc_parcer` with heading-aware `.md` chunking; `111` on `main`) — chunk count is the fastest signal the corpus loaded.
+- Install test dependencies with `.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt`, then run `.\.venv\Scripts\python.exe -m pytest -q`.
+- Run the offline retrieval benchmark with `.\.venv\Scripts\python.exe -m tests.benchmark --output tests/reports/benchmark.json`. It uses 40 author-written questions and does not call external APIs.
+- For a manual server check, `GET /api/health` → `{"status":"ok","chunks_loaded":94,...}` on the current heading-aware `.md` loader — chunk count is the fastest signal the corpus loaded.
   - `POST /api/ask` `{"question":"...","top_k":3}` → check `used_fallback` and `sources`.
 - When probing `/api/ask` from PowerShell, send UTF-8 bytes (`[Text.Encoding]::UTF8.GetBytes($json)`) and set `[Console]::OutputEncoding`; otherwise Cyrillic is mangled and every query looks like a retrieval failure.
 
@@ -52,4 +53,4 @@ PolyGuide (ПолиГид) — campus info portal for Moscow Polytech: FastAPI b
 - **Фронтенд (`frontend/`, Settelite):** ГОТОВО в `doc_parcer` (ожидает мёржа в `main`) — обновлённый дизайн, светлая/тёмная тема, глобальный поиск, экспорт расписания `.ics`, плавающий виджет ИИ; баги ревью и UI исправлены.
 - **Модуль 2 (`core/retriever.py`):** ОСТАЛОСЬ — добавить русскую нормализацию/стемминг и замену `ё → е` (сейчас без неё `приемная` не находит `приёмная`).
 - **Модуль 3 (`core/llm_client.py`):** ОСТАЛОСЬ — подключить реальный LLM API (GigaChat / YandexGPT) вместо заглушки `"Здесь будет реальный ответ от модели."`.
-- **Модуль 5 (`tests/`) и отчётность:** ОСТАЛОСЬ — написать автотесты в `tests/`, затем синхронизировать итоговые метрики в пояснительной записке (`ПолиГид_—_Пояснительная_записка.docx` пока не в репозитории).
+- **Модуль 5 (`tests/`):** автотесты и офлайн-бенчмарк добавлены; 40 авторских типовых вопросов покрывают 17 документов. Метрики нужно перенести в пояснительную записку, которой пока нет в репозитории. Сбор реальных обезличенных вопросов остаётся отдельной задачей, если этого требует защита.

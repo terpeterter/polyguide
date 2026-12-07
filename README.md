@@ -69,6 +69,18 @@ pip install -r requirements.txt
 - Веб-портал (`frontend/`): `http://127.0.0.1:8000`
 - Интерактивная документация API (Swagger UI): `http://127.0.0.1:8000/docs`
 
+### Проверить модуль 5
+
+Установите инструменты разработки и запустите автотесты и офлайн-бенчмарк:
+
+```powershell
+pip install -r requirements-dev.txt
+python -m pytest -q
+python -m tests.benchmark --output tests/reports/benchmark.json
+```
+
+Проверки не требуют ключа LLM или внешнего расписания. Описание корпуса и ограничений метрик: [tests/README.md](tests/README.md).
+
 ---
 
 ## 🌿 Правила работы с Git (Git-flow)

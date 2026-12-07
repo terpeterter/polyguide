@@ -1,0 +1,89 @@
+import pytest
+
+from core.schedule_service import DAYS_ORDER, MOCK_SCHEDULE
+
+
+def test_health(client):
+    data = client.get("/api/health").json()
+    assert data["status"] == "ok"
+    assert data["chunks_loaded"] > 0
+    assert isinstance(data["schedule_online"], bool)
+
+
+@pytest.mark.parametrize("endpoint,key", [("faq", "categories"), ("contacts", "departments")])
+def test_directories_and_search(client, endpoint, key):
+    response = client.get(f"/api/{endpoint}")
+    assert response.status_code == 200
+    records = response.json()[key]
+    assert records
+    field = "title" if endpoint == "faq" else "name"
+    query = records[0]["items"][0]["question"] if endpoint == "faq" else records[0][field]
+    result = client.get(f"/api/{endpoint}", params={"q": f" {query.upper()} "}).json()
+    assert result[key]
+    assert result["query"] == query.upper()
+    assert client.get(f"/api/{endpoint}", params={"q": "zzzxqv987654"}).json()[key] == []
+    assert client.get(f"/api/{endpoint}", params={"q": "   "}).json()[key] == records
+    for record in result[key]:
+        if endpoint == "faq":
+            assert all(query.casefold() in (item["question"] + " " + item["answer"]).casefold() for item in record["items"])
+        else:
+            assert query.casefold() in (record["name"] + " " + record["description"]).casefold()
+
+
+def test_groups(client):
+    response = client.get("/api/groups")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == len(data["groups"]) > 0
+    assert isinstance(data["is_online"], bool)
+
+
+def test_schedule_day_week_unknown_group(client):
+    response = client.get("/api/schedule", params={"group": " 241-321 ", "day": " понедельник "})
+    assert response.status_code == 200
+    day = response.json()
+    assert day["day"] == "Понедельник" and day["group"] == "241-321"
+    assert len(day["lessons"]) == len(MOCK_SCHEDULE["241-321"]["Понедельник"])
+    assert day["lessons"][0]["subject"] == MOCK_SCHEDULE["241-321"]["Понедельник"][0].subject
+    week = client.get("/api/schedule", params={"group": "241-321"}).json()
+    assert set(week["days"]) == set(DAYS_ORDER)
+    assert week["days"]["Понедельник"] == day["lessons"]
+    unknown = client.get("/api/schedule", params={"group": "unknown", "day": "Воскресенье", "session": 1}).json()
+    assert unknown["lessons"] == [] and unknown["session"] == 1
+
+
+@pytest.mark.parametrize("params,status", [({}, 422), ({"group": ""}, 422), ({"group": " "}, 400), ({"group": "241-321", "day": "Вчера"}, 400), ({"group": "241-321", "session": 2}, 422), ({"group": "241-321", "session": -1}, 422)])
+def test_schedule_validation(client, params, status):
+    assert client.get("/api/schedule", params=params).status_code == status
+
+
+def test_ask_with_sources(client):
+    response = client.post("/api/ask", json={"question": "Как оформить академический отпуск?", "top_k": 3})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["answer"] and data["used_fallback"] is False
+    assert 1 <= len(data["sources"]) <= 3
+    for source in data["sources"]:
+        assert source["source"] and source["snippet"] and source["score"] > 0
+
+
+@pytest.mark.parametrize("question", ["   ", "zxqv987654"])
+def test_ask_without_context(client, question):
+    response = client.post("/api/ask", json={"question": question})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["sources"] == [] and data["used_fallback"] is True
+    assert data["answer"]
+
+
+@pytest.mark.parametrize("payload", [{}, {"question": ""}, {"question": "a" * 1001}, {"question": "test", "top_k": 0}, {"question": "test", "top_k": 11}, {"question": "test", "top_k": "abc"}])
+def test_ask_validation(client, payload):
+    assert client.post("/api/ask", json=payload).status_code == 422
+
+
+@pytest.mark.xfail(strict=True, reason="ScheduleService(use_api=False) ошибочно выставляет is_online=True; известный дефект, описан в отчёте")
+def test_offline_schedule_status():
+    from core.schedule_service import ScheduleService
+    service = ScheduleService(use_api=False)
+    service.get_available_groups()
+    assert service.is_online is False
