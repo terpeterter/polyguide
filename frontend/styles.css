@@ -863,6 +863,20 @@ body {
     box-shadow: var(--shadow-card-hover);
 }
 
+.lesson-card a,
+.current-pair-banner a {
+    color: var(--primary-accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.msg-quote {
+    display: inline-block;
+    padding-left: 8px;
+    border-left: 2px solid var(--primary-accent);
+    opacity: 0.9;
+}
+
 .lesson-top {
     display: flex;
     align-items: center;
@@ -1384,8 +1398,14 @@ body {
     gap: 6px;
     padding: 8px 12px;
     overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
     border-top: 1px solid var(--border);
     background: var(--surface);
+}
+
+.floating-chips-row::-webkit-scrollbar {
+    display: none;
 }
 
 .floating-chips-row .chip-btn {
@@ -1502,7 +1522,7 @@ body {
 .site-footer {
     border-top: 1px solid var(--border);
     background: var(--surface);
-    padding: 14px 0;
+    padding: 16px 0 84px;
     font-size: 13px;
     color: var(--muted);
 }

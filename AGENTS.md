@@ -1,0 +1,55 @@
+# AGENTS.md
+
+PolyGuide (ПолиГид) — campus info portal for Moscow Polytech: FastAPI backend + vanilla JS frontend + BM25 RAG assistant. One Python app; the frontend is static files served by the same process. No build step, no test suite, no CI.
+
+## Run & verify
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+- Local `.venv` is Python 3.14; `Dockerfile` pins `python:3.12-slim`. Keep code valid on both.
+- Ports `8501–8601` are often reserved on Windows — use `8000`.
+- No `.env` needed: without `LLM_API_KEY` the assistant runs in debug mode (returns retrieved fragments). That is the intended current behaviour.
+- Frontend has no build/watch step: `frontend/` is mounted at `/`, API at `/api/*`, same origin, relative `fetch` paths in `app.js`.
+- No tests exist (empty `tests/`, no pytest/lint/CI config). Verify by starting the server and hitting endpoints:
+  - `GET /api/health` → `{"status":"ok","chunks_loaded":94,...}` (on `doc_parcer` with heading-aware `.md` chunking; `111` on `main`) — chunk count is the fastest signal the corpus loaded.
+  - `POST /api/ask` `{"question":"...","top_k":3}` → check `used_fallback` and `sources`.
+- When probing `/api/ask` from PowerShell, send UTF-8 bytes (`[Text.Encoding]::UTF8.GetBytes($json)`) and set `[Console]::OutputEncoding`; otherwise Cyrillic is mangled and every query looks like a retrieval failure.
+
+## Gotchas that will bite
+
+- **`LLMClient.generate_answer` is a stub.** With a key set it returns literally `"Здесь будет реальный ответ от модели."`; the GigaChat/YandexGPT call is a `TODO` in `core/llm_client.py`. Debug text is not a bug to "fix" silently.
+- **`LLM_PROVIDER` in `.env.example` is unused** — only `LLM_API_KEY` is read.
+- **The index lives in memory.** BM25 is built in the FastAPI `lifespan`; `data/index/` does not exist and is gitignored. Restart the server after editing `data/documents/` or `config/*.json` (both are read once at startup).
+- **The static mount is the last line of `main.py`.** Register new `/api/*` routes above it or they get shadowed by the catch-all.
+- **Retrieval is BM25 over `\w+` tokens with no stemming/lemmatization.** Different Russian word forms weaken matches (`стипендию` can rank another document first than `стипендия`). Keep the same form in corpus text and in expected queries; don't document lemmatization that isn't there.
+- **Chunking (`core/document_loader.py`):** on `doc_parcer`, `.md` files split by `##` headings (`respect_headings=True`, up to `500` words) while PDFs split into `300–500` word semantic chunks (`clean_text` strips PDF line-break hyphens). `docs/data-guide.md` encodes the formatting rules that make retrieval work; follow it when adding corpus files.
+- **Corpus filters are silent.** Files in `data/documents/` are skipped when the name contains `распоряжение|приказ|бюрократ|bureaucracy|archive`, starts with `.`, or is `README.md`. No recursion — subfolders are ignored. `data/bureaucracy/` is never indexed.
+- **`score > 0` filter** in `BM25Retriever.search`: zero-overlap chunks never reach the LLM, so a bad query legitimately yields `used_fallback: true` and no sources.
+- **Schedule is a live scrape** of `rasp.dmami.ru` (regex over the landing page for the group list, JSON API for the grid) with a `MOCK_SCHEDULE` fallback. `is_online` reflects the last request, not a health probe. Its calls need browser-like headers (`User-Agent`, `Referer`, `X-Requested-With`).
+
+## Architecture / ownership
+
+- `main.py` — API routes, Pydantic models, startup wiring, static mount (team lead).
+- `core/` — module boundaries match the team assignments in `project-plan.md`. `core/__init__.py` (`Chunk`, `SearchResult`) is the shared contract: changing it touches every module.
+- `config/faq.json` and `config/contacts.json` — served verbatim by `/api/faq` and `/api/contacts`, filtered by substring in Python, no index.
+- `frontend/` — `index.html`, `styles.css`, `app.js`; 4 sections, all UI text in Russian.
+- Docs: `project-plan.md` (spec, API contract table, roadmap), `docs/data-guide.md` (corpus rules), `docs/triz-and-security.md`. Untracked WIP: `pr1-frontend-review.md`, `docs/data-fixes.md`.
+
+## Conventions
+
+- Everything user-facing is Russian: UI strings, docs, prompts, commit messages. Match it; don't translate.
+- Commit messages: Conventional Commits prefix + Russian description (`feat: ...`, `fix: ...`, `docs: ...`).
+- `main` is branch-protected: work in `feature/*`, open a PR, no direct commits.
+- Data policy: public sources only, zero PII (see `docs/data-guide.md`) — no scraping the student portal, no personal data in fixtures.
+
+## Текущий статус модулей (для нового чата, обновлено 07.12.2026)
+
+- **База знаний (`data/documents/`, `config/faq.json`, `config/contacts.json`):** ГОТОВО в `main` — 17 `.md` файлов, 53 FAQ в 6 категориях, 18 подразделений.
+- **Документация и материалы защиты (`docs/`):** ГОТОВО в `main` — `docs/data-guide.md`, актуальный `docs/triz-and-security.md` (FastAPI/JS/Render), `docs/research/` (JTBD, карта болей, презентация; изолированы от ИИ-ассистента).
+- **Модуль 1 (`core/document_loader.py`, Миша):** ГОТОВО в `doc_parcer` (ожидает мёржа в `main`) — 300–500 слов для PDF + разбивка `.md` по `##`-заголовкам (`respect_headings=True`), очистка PDF-переносов.
+- **Фронтенд (`frontend/`, Settelite):** ГОТОВО в `doc_parcer` (ожидает мёржа в `main`) — обновлённый дизайн, светлая/тёмная тема, глобальный поиск, экспорт расписания `.ics`, плавающий виджет ИИ; баги ревью и UI исправлены.
+- **Модуль 2 (`core/retriever.py`):** ОСТАЛОСЬ — добавить русскую нормализацию/стемминг и замену `ё → е` (сейчас без неё `приемная` не находит `приёмная`).
+- **Модуль 3 (`core/llm_client.py`):** ОСТАЛОСЬ — подключить реальный LLM API (GigaChat / YandexGPT) вместо заглушки `"Здесь будет реальный ответ от модели."`.
+- **Модуль 5 (`tests/`) и отчётность:** ОСТАЛОСЬ — написать автотесты в `tests/`, затем синхронизировать итоговые метрики в пояснительной записке (`ПолиГид_—_Пояснительная_записка.docx` пока не в репозитории).
