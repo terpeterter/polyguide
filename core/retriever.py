@@ -1,55 +1,86 @@
 
-"""Модуль поиска релевантных документов (Retrieval).
-
-Ответственные разработчики: Пара 3 (Индексация и Поиск)
-Задача:
-1. Построить поисковый индекс BM25 по всем чанкам документов.
-2. Принимать текстовый запрос от студента.
-3. Возвращать топ-K самых релевантных фрагментов (SearchResult).
-"""
-
 import re
 from typing import List
 
+import snowballstemmer
 from rank_bm25 import BM25Okapi
+
 from core import Chunk, SearchResult
 
 
 class BM25Retriever:
     def __init__(self, chunks: List[Chunk]):
-        if not chunks:
-            raise ValueError("Ошибка: список чанков документов пуст.")
-
+        # Сохраняем чанки, даже если список пустой
         self.chunks = chunks
 
-        # Токенизация всех переданных чанков
+        # Инициализация русского стеммера Snowball
+        self.stemmer = snowballstemmer.stemmer("russian")
+
+        # Токенизация и нормализация всех чанков
         self.tokenized_corpus = [
             self._tokenize(chunk.text)
             for chunk in chunks
         ]
 
-        # Построение поискового индекса BM25
-        self.bm25 = BM25Okapi(self.tokenized_corpus)
+        # Не строим BM25, если корпус пустой
+        # или все документы не содержат слов
+        if not any(self.tokenized_corpus):
+            self.bm25 = None
+        else:
+            self.bm25 = BM25Okapi(self.tokenized_corpus)
 
     def _tokenize(self, text: str) -> List[str]:
-        """Очистка и разбивка текста на слова."""
-        words = re.findall(r"\w+", text.lower())
-        return words
+        """Нормализация, токенизация и стемминг текста."""
 
-    def search(self, query: str, top_k: int = 3) -> List[SearchResult]:
+        # Приведение к нижнему регистру
+        text = text.lower()
+
+        # Замена ё на е
+        text = text.replace("ё", "е")
+
+        # Разбивка текста на слова
+        words = re.findall(r"\w+", text)
+
+        # Стемминг только русских слов
+        normalized_words = []
+
+        for word in words:
+            if re.fullmatch(r"[а-я]+", word):
+                word = self.stemmer.stemWord(word)
+
+            normalized_words.append(word)
+
+        return normalized_words
+
+    def search(
+        self,
+        query: str,
+        top_k: int = 3
+    ) -> List[SearchResult]:
         """Поиск топ-K наиболее релевантных фрагментов."""
 
+        # Проверка пустого запроса
         if not query or not query.strip():
-            raise ValueError("Ошибка: поисковый запрос не может быть пустым.")
+            raise ValueError(
+                "Ошибка: поисковый запрос не может быть пустым."
+            )
 
+        # Проверка количества результатов
         if top_k <= 0:
-            raise ValueError("Ошибка: top_k должен быть больше нуля.")
+            raise ValueError(
+                "Ошибка: top_k должен быть больше нуля."
+            )
 
-        # Токенизация поискового запроса
+        # Если индекс отсутствует, возвращаем пустой список
+        if self.bm25 is None:
+            return []
+
+        # Токенизация и нормализация запроса
         tokenized_query = self._tokenize(query)
 
+        # Запрос без слов не должен приводить к ошибке API
         if not tokenized_query:
-            raise ValueError("Ошибка: запрос не содержит слов для поиска.")
+            return []
 
         # Получение оценок релевантности BM25
         scores = self.bm25.get_scores(tokenized_query)
@@ -67,6 +98,7 @@ class BM25Retriever:
         for idx in ranked_indices[:top_k]:
             score = scores[idx]
 
+            # Сохраняем прежний фильтр релевантности
             if score > 0:
                 results.append(
                     SearchResult(
