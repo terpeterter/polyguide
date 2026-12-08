@@ -43,10 +43,13 @@ class RAGChain:
         retriever: BM25Retriever,
         llm_client: LLMClient,
         min_score: float = 0.0,
+        # BM25 can rank irrelevant text on shared generic words; check weighted query overlap too.
+        min_query_coverage: float = 0.30,
     ) -> None:
         self.retriever = retriever
         self.llm_client = llm_client
         self.min_score = min_score
+        self.min_query_coverage = min_query_coverage
 
     def ask(self, query: str, top_k: int = 3) -> RAGResponse:
         """Обрабатывает вопрос пользователя и возвращает ответ со списком источников."""
@@ -63,6 +66,14 @@ class RAGChain:
 
         if self.min_score > 0:
             search_results = [res for res in search_results if res.score >= self.min_score]
+
+        if search_results and self.min_query_coverage > 0:
+            coverage = self.retriever.query_term_coverage(
+                cleaned_query,
+                search_results[0].chunk,
+            )
+            if coverage < self.min_query_coverage:
+                search_results = []
 
         context_chunks = [res.chunk for res in search_results]
         answer = self.llm_client.generate_answer(cleaned_query, context_chunks)

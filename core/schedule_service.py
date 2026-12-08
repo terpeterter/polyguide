@@ -148,7 +148,7 @@ class ScheduleService:
         self.api_url = "https://rasp.dmami.ru/site/group"
         self._cache: Dict[str, Dict[str, List[Lesson]]] = {}
         self._groups_cache: Optional[List[str]] = None
-        self._is_online: bool = True
+        self._is_online: bool = bool(use_api)
 
     @property
     def is_online(self) -> bool:

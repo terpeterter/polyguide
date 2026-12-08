@@ -81,9 +81,25 @@ def test_ask_validation(client, payload):
     assert client.post("/api/ask", json=payload).status_code == 422
 
 
-@pytest.mark.xfail(strict=True, reason="ScheduleService(use_api=False) ошибочно выставляет is_online=True; известный дефект, описан в отчёте")
 def test_offline_schedule_status():
     from core.schedule_service import ScheduleService
     service = ScheduleService(use_api=False)
     service.get_available_groups()
     assert service.is_online is False
+
+
+@pytest.mark.parametrize("question", [
+    "Как приготовить пасту карбонара?",
+    "Какая погода завтра в Тольятти?",
+    "Сколько стоит билет на самолёт до Владивостока?",
+    "Кто выиграет чемпионат мира по футболу?",
+    "Какой курс биткоина прямо сейчас?",
+    "Помоги выбрать видеокарту для игрового компьютера",
+])
+def test_ask_off_topic_questions_returns_refusal(client, question):
+    response = client.post("/api/ask", json={"question": question, "top_k": 3})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["sources"] == []
+    assert data["used_fallback"] is True
+    assert "нет информации" in data["answer"].casefold()
