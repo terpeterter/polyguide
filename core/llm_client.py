@@ -7,31 +7,50 @@
 3. Вернуть сформулированный ответ.
 """
 
+
 import os
 from typing import List
 from dotenv import load_dotenv
 from core import Chunk
+from pathlib import Path
+from gigachat import GigaChat
+from gigachat.models import Chat, Messages, MessagesRole
 
+BASE_DIR = Path(__file__).resolve().parent
 load_dotenv()
 
-SYSTEM_PROMPT = """Ты — официальный ИИ-ассистент первокурсника Московского Политеха.
-Твоя задача — отвечать на вопросы студентов СТРОГО на основе предоставленных фрагментов документов.
 
-ПРАВИЛА:
-1. Используй ТОЛЬКО факты из переданного контекста. Ничего не придумывай от себя.
-2. Всегда в конце ответа указывай источник информации (название документа и страницу, если есть).
-3. Если в переданных фрагментах НЕТ точного ответа на вопрос:
-   - Честно напиши: "К сожалению, в официальных документах нет ответа на этот вопрос."
-   - Подскажи студенту, в какую службу обратиться (Студенческий офис, деканат, профком).
-"""
-
-
-class LLMClient:
+class LLMClient():
     def __init__(self):
-        self.api_key = os.getenv("LLM_API_KEY", "")
+        """ ---------- Подключение к GigaChat ---------- """
+        self.config = \
+        {
+            "credentials": os.getenv("LLM_AUTHORIZATION_KEY"), # Ключ авторизации
+            "model": os.getenv("LLM_MODEL"), # Модель нейросети
+            "ca_bundle_file": os.getenv("RUSSIAN_TRUSTED_ROOT_CERTIFICATE_CA"), # Сертификат НУЦ Минцифры для работы GigaChat
+            "system_prompt": os.getenv("SYSTEM_PROMPT"), # Систмный промпт - отвечает за характер чат-бота
+        }
+
+
+    def message_formation(self, context_text, query):
+        # Формирование сообщения: системный промпт + контекст + вопрос
+        messages = [
+            Messages(role=MessagesRole.SYSTEM, content=self.config["system_prompt"]),
+            Messages(
+                role=MessagesRole.USER,
+                content=(
+                    f"Контекст из документов:\n\n{context_text}\n\n"
+                    f"Вопрос студента: {query}"
+                ),
+            ),
+        ]
+
+        return messages
+
 
     def generate_answer(self, query: str, context_chunks: List[Chunk]) -> str:
         """Генерация ответа по найденному контексту."""
+
         if not context_chunks:
             return (
                 "К сожалению, в базе знаний нет информации по вашему вопросу.\n\n"
@@ -44,16 +63,10 @@ class LLMClient:
              for c in context_chunks]
         )
 
-        # Если API-ключ не настроен, отдаем информативную заглушку для локальной отладки
-        if not self.api_key:
-            sources = ", ".join(set([c.source for c in context_chunks]))
-            return (
-                f"*(Режим отладки: API_KEY не задан в .env)*\n\n"
-                f"По вашему вопросу найдена информация в следующих документах:\n"
-                f"**{sources}**\n\n"
-                f"**Фрагмент текста:**\n> {context_chunks[0].text[:350]}...\n\n"
-                f"*(Подключите реальный API-ключ в .env для генерации связного ответа через нейросеть)*"
-            )
+        messages = self.message_formation(context_text, query)
 
-        # TODO: Реализовать вызов реального API (GigaChat / YandexGPT)
-        return "Здесь будет реальный ответ от модели."
+        # Отправляем запрос и возвращаем строку с ответом
+        with GigaChat(**self.config) as client:
+            response = client.chat(Chat(messages=messages))
+            
+            return response.choices[0].message.content
