@@ -66,14 +66,19 @@ def _split_oversized_block(block: str, max_words: int) -> List[str]:
     return pieces
 
 
+def _is_heading(block: str) -> bool:
+    return bool(re.match(r"^#{1,6}\s+", block.lstrip()))
+
+
 def _semantic_chunks(
     text: str,
     source: str,
     page: Optional[int] = None,
     target_words: int = 400,
     max_words: int = 500,
+    respect_headings: bool = False,
 ) -> List[Chunk]:
-    """Собирает соседние абзацы в чанки, не разрывая смысловые границы без нужды."""
+    """Собирает соседние абзацы в чанки, не разрывая смысловые границы и разделы Markdown."""
     if target_words < 1 or max_words < target_words:
         raise ValueError("Ожидается 1 <= target_words <= max_words")
 
@@ -89,6 +94,13 @@ def _semantic_chunks(
             current, current_words = [], 0
 
     for block in blocks:
+        # Не склеиваем разные ##-разделы базы знаний в один чанк;
+        # одиночный заголовок документа (# ...) оставляем прикреплённым к первому разделу.
+        if respect_headings and _is_heading(block) and current:
+            only_doc_title = len(current) == 1 and re.match(r"^#\s+", current[0].lstrip())
+            if not only_doc_title:
+                flush()
+
         parts = [block] if _word_count(block) <= max_words else _split_oversized_block(block, max_words)
         for part in parts:
             count = _word_count(part)
@@ -106,7 +118,14 @@ def load_text_file(file_path: str, target_words: int = 400, max_words: int = 500
     """Читает .txt/.md и возвращает смысловые фрагменты с именем источника."""
     path = Path(file_path)
     text = path.read_text(encoding="utf-8-sig", errors="replace")
-    return _semantic_chunks(text, path.name, target_words=target_words, max_words=max_words)
+    is_markdown = path.suffix.lower() == ".md"
+    return _semantic_chunks(
+        text,
+        path.name,
+        target_words=target_words,
+        max_words=max_words,
+        respect_headings=is_markdown,
+    )
 
 
 def load_pdf_file(file_path: str, target_words: int = 400, max_words: int = 500) -> List[Chunk]:

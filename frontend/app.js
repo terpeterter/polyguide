@@ -121,9 +121,19 @@ function escapeHtml(value) {
 
 function formatAssistantText(text) {
     const safe = escapeHtml(text);
-    return safe
+    const lines = safe.split("\n").map((line) => {
+        if (/^#{1,6}\s+/.test(line)) {
+            return `<strong>${line.replace(/^#{1,6}\s+/, "")}</strong>`;
+        }
+        if (/^&gt;\s?/.test(line)) {
+            return `<span class="msg-quote">${line.replace(/^&gt;\s?/, "")}</span>`;
+        }
+        return line;
+    });
+    return lines
+        .join("<br>")
         .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-        .replace(/\n/g, "<br>");
+        .replace(/(^|[^\*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
 }
 
 function safeHttpUrl(url) {
@@ -277,6 +287,7 @@ function switchTab(tabId) {
             fab.setAttribute("aria-expanded", "false");
         }
     }
+    window.scrollTo(0, 0);
 }
 
 function getBadgeClass(lessonType) {
@@ -771,11 +782,24 @@ function extractShortSummary(answerText) {
     if (!clean) {
         return { shortText: "", remainderText: "" };
     }
-    const sentenceMatch = clean.match(/^(.{25,200}?[.!?])(?:\s+([\s\S]+))?$/);
-    if (sentenceMatch) {
+    const abbrevRegex = /(?:^|[\s(])(?:ул|д|корп|ауд|каб|тел|г|руб|коп|см|стр|ст|п|к|т|др|пр|пер|наб|ш|пос|обл|ок|мин|макс|гл|рис|табл)$/i;
+    const endRegex = /[.!?](?=\s+[А-ЯЁA-Z0-9«"(]|$)/g;
+    let match;
+    while ((match = endRegex.exec(clean)) !== null) {
+        const endIdx = match.index + 1;
+        if (endIdx < 25) {
+            continue;
+        }
+        if (endIdx > 240) {
+            break;
+        }
+        const beforeDot = clean.slice(0, match.index);
+        if (match[0] === "." && abbrevRegex.test(beforeDot)) {
+            continue;
+        }
         return {
-            shortText: sentenceMatch[1].trim(),
-            remainderText: (sentenceMatch[2] || "").trim(),
+            shortText: clean.slice(0, endIdx).trim(),
+            remainderText: clean.slice(endIdx).trim(),
         };
     }
     return { shortText: clean, remainderText: "" };
