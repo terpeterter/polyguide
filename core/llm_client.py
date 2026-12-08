@@ -38,7 +38,8 @@ class LLMClient:
             os.getenv("LLM_AUTHORIZATION_KEY", "").strip()
             or os.getenv("LLM_API_KEY", "").strip()
         )
-        self.model = os.getenv("LLM_MODEL", "GigaChat-2").strip() or "GigaChat-2"
+        self.model = os.getenv("LLM_MODEL", "GigaChat-3-Ultra").strip() or "GigaChat-3-Ultra"
+        self.base_url = os.getenv("GIGACHAT_BASE_URL", "https://api.giga.chat/v1").strip()
         self.system_prompt = SYSTEM_PROMPT
         self.ca_bundle_file = self._resolve_ca_bundle_file()
 
@@ -116,6 +117,8 @@ class LLMClient:
             client_config = {
                 "credentials": self.api_key,
                 "model": self.model,
+                "base_url": self.base_url,
+                "scope": os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
             }
             if self.ca_bundle_file:
                 client_config["ca_bundle_file"] = self.ca_bundle_file
