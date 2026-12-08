@@ -180,8 +180,16 @@ html[data-theme="arzamas"] {
     box-sizing: border-box;
 }
 
+html {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+}
+
 body {
     margin: 0;
+    width: 100%;
+    max-width: 100%;
     font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     background: var(--bg);
     color: var(--text);
@@ -189,7 +197,7 @@ body {
     min-height: 100vh;
     display: flex;
     flex-direction: column;
-    overflow-x: hidden;
+    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
 }
 
@@ -212,6 +220,8 @@ body {
 
 /* Единая компактная шапка и навигация */
 .site-header {
+    width: 100%;
+    max-width: 100%;
     background: var(--header-bg);
     color: #ffffff;
     border-bottom: 1px solid rgba(255, 255, 255, 0.12);
@@ -235,18 +245,27 @@ body {
     display: flex;
     align-items: center;
     gap: 11px;
-    flex-shrink: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.brand > div {
+    min-width: 0;
+    max-width: 100%;
 }
 
 .brand-icon {
     font-size: 26px;
     line-height: 1;
+    flex-shrink: 0;
 }
 
 .brand-title {
     font-size: 18.5px;
     font-weight: 700;
     letter-spacing: -0.015em;
+    overflow-wrap: anywhere;
 }
 
 .brand-sub {
@@ -258,14 +277,15 @@ body {
 .brand-caption {
     font-size: 12px;
     opacity: 0.78;
+    overflow-wrap: anywhere;
 }
 
 /* Глобальный поиск по центру шапки */
 .header-search-wrap {
     position: relative;
-    flex: 1 1 320px;
+    flex: 1 1 300px;
     max-width: 520px;
-    min-width: 220px;
+    min-width: 0;
 }
 
 .header-search-icon {
@@ -356,7 +376,8 @@ body {
     display: flex;
     align-items: center;
     gap: 10px;
-    flex-shrink: 0;
+    flex-wrap: wrap;
+    max-width: 100%;
 }
 
 .role-box {
@@ -556,7 +577,7 @@ body {
     border-radius: 999px;
     font-size: 12.5px;
     font-weight: 500;
-    white-space: nowrap;
+    max-width: 100%;
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -592,6 +613,7 @@ body {
 }
 
 .hero-metric-pill {
+    min-width: 0;
     background: rgba(255, 255, 255, 0.12);
     border: 1px solid rgba(255, 255, 255, 0.18);
     border-radius: 12px;
@@ -626,7 +648,7 @@ body {
 
 .cards-3 {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
     gap: 16px;
 }
 
@@ -992,6 +1014,7 @@ body {
     padding: 13px 16px;
     box-shadow: var(--shadow-sm);
     transition: background-color 0.35s ease, border-color 0.16s ease;
+    overflow-wrap: anywhere;
 }
 
 .faq-item:hover {
@@ -1040,10 +1063,14 @@ body {
     font-size: 12.5px;
     color: var(--muted);
     margin-top: 8px;
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 
 .faq-source a {
     color: var(--primary-accent);
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 
 .faq-related {
@@ -1280,10 +1307,11 @@ body {
     bottom: 84px;
     width: 420px;
     height: 540px;
-    min-width: 280px;
-    min-height: 280px;
+    min-width: 240px;
+    min-height: 240px;
     max-width: calc(100vw - 16px);
     max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 16px;
@@ -1303,13 +1331,14 @@ body {
 .floating-ai-header {
     background: var(--header-bg);
     color: #ffffff;
-    padding: 12px 14px;
+    padding: 13px 14px 12px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
     cursor: grab;
     user-select: none;
+    touch-action: none;
 }
 
 .floating-ai-header:active {
@@ -1338,6 +1367,8 @@ body {
 }
 
 .floating-ai-actions {
+    position: relative;
+    z-index: 30;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -1530,6 +1561,34 @@ body {
     text-decoration: underline;
 }
 
+@media (pointer: coarse), (max-width: 768px) {
+    .floating-resize-edge.edge-n {
+        height: 14px;
+    }
+    .floating-resize-edge.edge-n::after {
+        content: "";
+        position: absolute;
+        top: 4px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 36px;
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.45);
+    }
+    .floating-resize-edge.edge-s {
+        height: 12px;
+    }
+    .floating-resize-edge.edge-e,
+    .floating-resize-edge.edge-w {
+        width: 12px;
+    }
+    .floating-resize-corner {
+        width: 24px;
+        height: 24px;
+    }
+}
+
 @media (max-width: 960px) {
     .header-search-wrap {
         order: 3;
@@ -1538,14 +1597,26 @@ body {
     }
 }
 
+@media (max-width: 768px) {
+    .site-header {
+        position: static;
+    }
+    .hero-metrics {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
 @media (max-width: 640px) {
     .container {
-        padding: 0 14px;
+        padding: 0 12px;
     }
     .header-inner {
         padding-top: 10px;
         padding-bottom: 10px;
         gap: 10px;
+    }
+    .brand-caption {
+        display: none;
     }
     .header-controls {
         width: 100%;
@@ -1554,11 +1625,28 @@ body {
     .role-label {
         display: none;
     }
+    .tab-btn {
+        padding: 7px 11px;
+        font-size: 13px;
+    }
     .hero-card {
-        padding: 20px 18px;
+        padding: 16px 14px;
     }
     .hero-card h1 {
-        font-size: 20px;
+        font-size: 19px;
+    }
+    .hero-status {
+        font-size: 11.5px;
+        padding: 6px 11px;
+    }
+    .hero-metric-pill {
+        padding: 9px 10px;
+    }
+    .hero-metric-lbl {
+        font-size: 11px;
+    }
+    .controls-bar {
+        grid-template-columns: 1fr;
     }
     .msg {
         max-width: 94%;
@@ -1567,23 +1655,17 @@ body {
         flex-direction: column;
     }
     .floating-ai-fab {
-        right: 14px;
-        bottom: 14px;
+        right: 12px;
+        bottom: 12px;
         padding: 10px 14px;
         font-size: 13px;
     }
     .floating-ai-window {
-        left: 8px !important;
-        right: 8px !important;
-        bottom: 8px !important;
-        top: auto !important;
-        width: auto !important;
-        max-width: calc(100vw - 16px) !important;
-        height: 82vh !important;
+        right: 8px;
+        bottom: 68px;
+        width: calc(100vw - 16px);
+        height: 66vh;
+        height: 66dvh;
         border-radius: 16px;
-    }
-    .floating-resize-edge,
-    .floating-resize-corner {
-        display: none;
     }
 }

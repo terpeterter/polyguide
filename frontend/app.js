@@ -1236,13 +1236,14 @@ function initFloatingAiWidget() {
 
     function getViewportRect() {
         const vp = window.visualViewport;
-        if (vp && vp.scale > 1.02) {
+        if (vp) {
+            const pinchZoomed = vp.scale > 1.02;
             return {
-                left: vp.offsetLeft,
-                top: vp.offsetTop,
+                left: pinchZoomed ? vp.offsetLeft : 0,
+                top: pinchZoomed ? vp.offsetTop : 0,
                 width: vp.width,
                 height: vp.height,
-                pinchZoomed: true,
+                pinchZoomed,
             };
         }
         return {
@@ -1299,27 +1300,29 @@ function initFloatingAiWidget() {
             }
         }
 
-        // 2. Удерживаем диалоговое окно в видимой области экрана при масштабировании
+        // 2. Удерживаем диалоговое окно в видимой области экрана на любых устройствах и масштабах
         if (!win.classList.contains("hidden") && !isMaximized) {
-            if (window.innerWidth <= 640 && !vp.pinchZoomed) {
-                win.style.left = "";
-                win.style.top = "";
-                win.style.right = "";
-                win.style.bottom = "";
-                win.style.width = "";
-                win.style.height = "";
-                return;
+            const minSafeW = Math.min(240, Math.max(180, vp.width - 16));
+            const minSafeH = Math.min(240, Math.max(180, vp.height - 16));
+            const maxSafeW = Math.max(minSafeW, vp.width - 16);
+            const maxSafeH = Math.max(minSafeH, vp.height - 16);
+
+            if (win.style.width && parseFloat(win.style.width) > maxSafeW) {
+                win.style.width = `${maxSafeW}px`;
+            }
+            if (win.style.height && parseFloat(win.style.height) > maxSafeH) {
+                win.style.height = `${maxSafeH}px`;
             }
 
-            if (win.style.width && parseFloat(win.style.width) > vp.width - 16) {
-                win.style.width = `${Math.max(260, vp.width - 16)}px`;
+            const rectBefore = win.getBoundingClientRect();
+            const curW = Math.min(maxSafeW, rectBefore.width || win.offsetWidth || 320);
+            const curH = Math.min(maxSafeH, rectBefore.height || win.offsetHeight || 420);
+            if (rectBefore.width > maxSafeW) {
+                win.style.width = `${curW}px`;
             }
-            if (win.style.height && parseFloat(win.style.height) > vp.height - 16) {
-                win.style.height = `${Math.max(260, vp.height - 16)}px`;
+            if (rectBefore.height > maxSafeH) {
+                win.style.height = `${curH}px`;
             }
-
-            const curW = win.offsetWidth || 420;
-            const curH = win.offsetHeight || 540;
 
             if (winRatio !== null) {
                 const availW = Math.max(0, vp.width - curW - 16);
@@ -1328,15 +1331,17 @@ function initFloatingAiWidget() {
                 win.style.right = "auto";
                 win.style.left = `${Math.round(vp.left + 8 + winRatio.x * availW)}px`;
                 win.style.top = `${Math.round(vp.top + 8 + winRatio.y * availH)}px`;
-            } else if (vp.pinchZoomed) {
+            } else if (vp.pinchZoomed || rectBefore.right > vp.left + vp.width - 8 || rectBefore.bottom > vp.top + vp.height - 8 || rectBefore.left < vp.left + 8 || rectBefore.top < vp.top + 8) {
+                const targetLeft = vp.pinchZoomed
+                    ? vp.left + vp.width - curW - 12
+                    : rectBefore.left;
+                const targetTop = vp.pinchZoomed
+                    ? vp.top + vp.height - curH - 12
+                    : rectBefore.top;
                 win.style.bottom = "auto";
                 win.style.right = "auto";
-                win.style.left = `${Math.max(vp.left + 8, Math.round(vp.left + vp.width - curW - 16))}px`;
-                win.style.top = `${Math.max(vp.top + 8, Math.round(vp.top + vp.height - curH - 76))}px`;
-            } else if (win.style.left && win.style.left !== "auto") {
-                const rect = win.getBoundingClientRect();
-                win.style.left = `${clampNum(rect.left, 8, Math.max(8, vp.width - curW - 8))}px`;
-                win.style.top = `${clampNum(rect.top, 8, Math.max(8, vp.height - curH - 8))}px`;
+                win.style.left = `${clampNum(targetLeft, vp.left + 8, Math.max(vp.left + 8, vp.left + vp.width - curW - 8))}px`;
+                win.style.top = `${clampNum(targetTop, vp.top + 8, Math.max(vp.top + 8, vp.top + vp.height - curH - 8))}px`;
             }
         }
     }
@@ -1490,11 +1495,11 @@ function initFloatingAiWidget() {
     // Перетаскивание плавающего окна за заголовок (мышь и сенсор)
     if (header) {
         function startHeaderDrag(e) {
-            if (e.target.closest("button") || isMaximized || window.innerWidth <= 640) {
+            if (e.target.closest("button") || isMaximized) {
                 return;
             }
             const isTouch = e.type.startsWith("touch");
-            if (!isTouch) {
+            if (e.cancelable) {
                 e.preventDefault();
             }
             const startX = isTouch ? e.touches[0].clientX : e.clientX;
@@ -1531,15 +1536,14 @@ function initFloatingAiWidget() {
         }
 
         header.addEventListener("mousedown", startHeaderDrag);
-        header.addEventListener("touchstart", startHeaderDrag, { passive: true });
+        header.addEventListener("touchstart", startHeaderDrag, { passive: false });
     }
 
-    // Свободное растягивание окна со всех 4 сторон и 4 углов
+    // Свободное растягивание окна со всех 4 сторон и 4 углов (десктоп и мобильные)
     function startWindowResize(e, direction) {
-        if (window.innerWidth <= 640) {
-            return;
+        if (e.cancelable) {
+            e.preventDefault();
         }
-        e.preventDefault();
         e.stopPropagation();
         if (isMaximized) {
             toggleMaximize();
@@ -1549,12 +1553,13 @@ function initFloatingAiWidget() {
         const startX = isTouch ? e.touches[0].clientX : e.clientX;
         const startY = isTouch ? e.touches[0].clientY : e.clientY;
         const rect = win.getBoundingClientRect();
+        const vpInit = getViewportRect();
         const startW = rect.width;
         const startH = rect.height;
         const startLeft = rect.left;
         const startTop = rect.top;
-        const minW = 280;
-        const minH = 280;
+        const minW = Math.min(240, Math.max(180, vpInit.width - 24));
+        const minH = Math.min(240, Math.max(180, vpInit.height - 24));
 
         win.style.left = `${startLeft}px`;
         win.style.top = `${startTop}px`;
