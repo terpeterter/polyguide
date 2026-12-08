@@ -200,7 +200,7 @@ class RAGChain:
 - [x] **Тимлид:** сквозной контур `core/rag_chain.py` и REST API на FastAPI (`main.py`)
 - [x] **Модуль 4:** карточки первоисточников и экспорт расписания `.ics` поверх `/api/schedule`
 - [x] **Модуль 5:** добавить автотесты и выполнить офлайн-бенчмарк в `tests/`
-- [ ] Закрыть устаревший [PR #1](https://github.com/terpeterter/polyguide/pull/1) со старым Streamlit-фронтендом; сейчас для закрытия не хватает авторизованного доступа к GitHub
+- [x] Закрыть устаревший [PR #1](https://github.com/terpeterter/polyguide/pull/1) со старым Streamlit-фронтендом (закрыт 08.12.2026)
 
 ### Неделя 4 — Полировка и подготовка к защите
 - [x] Контейнеризация (`Dockerfile`) и деплой на Render (`https://polyguide.onrender.com`)
