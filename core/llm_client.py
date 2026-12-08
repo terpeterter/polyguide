@@ -1,41 +1,69 @@
-"""Модуль взаимодействия с языковой моделью (LLM).
+"""Модуль взаимодействия с GigaChat."""
 
-Ответственный разработчик: Разработчик 4 (Интеграция с LLM и промпты)
-Задача:
-1. Сформировать системный промпт с правилами (строго по контексту, указывать источник).
-2. Отправить контекст и вопрос студента в API нейросети (GigaChat / YandexGPT / OpenAI).
-3. Вернуть сформулированный ответ.
-"""
-
-
+import logging
 import os
-from typing import List
-from dotenv import load_dotenv
-from core import Chunk
 from pathlib import Path
-from gigachat import GigaChat
-from gigachat.models import Chat, Messages, MessagesRole
+from typing import List, Optional
 
-BASE_DIR = Path(__file__).resolve().parent
+from dotenv import load_dotenv
+
+from core import Chunk
+
 load_dotenv()
 
+logger = logging.getLogger(__name__)
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_CA_BUNDLE = PROJECT_ROOT / "data" / "certificates" / "Russian_Trusted_Root_CA.cer"
 
-class LLMClient():
-    def __init__(self):
-        """ ---------- Подключение к GigaChat ---------- """
-        self.config = \
-        {
-            "credentials": os.getenv("LLM_AUTHORIZATION_KEY"), # Ключ авторизации
-            "model": os.getenv("LLM_MODEL"), # Модель нейросети
-            "ca_bundle_file": os.getenv("RUSSIAN_TRUSTED_ROOT_CERTIFICATE_CA"), # Сертификат НУЦ Минцифры для работы GigaChat
-            "system_prompt": os.getenv("SYSTEM_PROMPT"), # Систмный промпт - отвечает за характер чат-бота
-        }
+DEFAULT_SYSTEM_PROMPT = """Ты — официальный ИИ-ассистент первокурсника Московского Политеха.
+Отвечай на вопросы студентов строго на основе переданных фрагментов документов.
+
+Правила:
+1. Используй только факты из контекста. Не добавляй сведения от себя.
+2. Указывай название документа и страницу, если она приведена в контексте.
+3. Если точного ответа в контексте нет, прямо сообщи об этом и посоветуй обратиться в Студенческий офис, деканат или профком.
+"""
+
+# Сохраняем импортируемое имя для совместимости с остальным проектом.
+SYSTEM_PROMPT = os.getenv("SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT).strip() or DEFAULT_SYSTEM_PROMPT
 
 
-    def message_formation(self, context_text, query):
-        # Формирование сообщения: системный промпт + контекст + вопрос
-        messages = [
-            Messages(role=MessagesRole.SYSTEM, content=self.config["system_prompt"]),
+class LLMClient:
+    """Клиент GigaChat с локальным режимом без ключа авторизации."""
+
+    def __init__(self) -> None:
+        self.provider = os.getenv("LLM_PROVIDER", "gigachat").strip().lower() or "gigachat"
+        # LLM_API_KEY оставлен как запасное имя для уже настроенных .env.
+        self.api_key = (
+            os.getenv("LLM_AUTHORIZATION_KEY", "").strip()
+            or os.getenv("LLM_API_KEY", "").strip()
+        )
+        self.model = os.getenv("LLM_MODEL", "GigaChat-2").strip() or "GigaChat-2"
+        self.system_prompt = SYSTEM_PROMPT
+        self.ca_bundle_file = self._resolve_ca_bundle_file()
+
+    @staticmethod
+    def _resolve_ca_bundle_file() -> Optional[str]:
+        configured_path = (
+            os.getenv("RUSSIAN_TRUSTED_ROOT_CERTIFICATE_CA", "").strip()
+            or os.getenv("GIGACHAT_CA_BUNDLE_FILE", "").strip()
+        )
+        if configured_path:
+            path = Path(configured_path).expanduser()
+            if not path.is_absolute():
+                path = PROJECT_ROOT / path
+            if path.is_file():
+                return str(path)
+            logger.warning("Файл сертификата GigaChat не найден: %s", path)
+
+        return str(DEFAULT_CA_BUNDLE) if DEFAULT_CA_BUNDLE.is_file() else None
+
+    def message_formation(self, context_text: str, query: str):
+        """Собирает системную инструкцию и вопрос с найденным контекстом."""
+        from gigachat.models import Messages, MessagesRole
+
+        return [
+            Messages(role=MessagesRole.SYSTEM, content=self.system_prompt),
             Messages(
                 role=MessagesRole.USER,
                 content=(
@@ -45,28 +73,65 @@ class LLMClient():
             ),
         ]
 
-        return messages
+    @staticmethod
+    def _source_names(context_chunks: List[Chunk]) -> str:
+        return ", ".join(dict.fromkeys(chunk.source for chunk in context_chunks))
 
+    def _debug_answer(self, context_chunks: List[Chunk]) -> str:
+        sources = self._source_names(context_chunks)
+        return (
+            "*(Режим отладки: ключ GigaChat не задан в .env)*\n\n"
+            f"По вашему вопросу найдена информация в документах: **{sources}**\n\n"
+            f"**Фрагмент текста:**\n> {context_chunks[0].text[:350]}...\n\n"
+            "*(Добавьте ключ авторизации в .env, чтобы включить ответы нейросети.)*"
+        )
 
     def generate_answer(self, query: str, context_chunks: List[Chunk]) -> str:
-        """Генерация ответа по найденному контексту."""
-
+        """Генерирует ответ по найденным фрагментам либо возвращает отладочную выдержку."""
         if not context_chunks:
             return (
                 "К сожалению, в базе знаний нет информации по вашему вопросу.\n\n"
                 "📌 Рекомендуем обратиться в **Студенческий офис** Московского Политеха."
             )
 
-        # Собираем контекст из найденных фрагментов
+        if not self.api_key:
+            return self._debug_answer(context_chunks)
+
+        if self.provider != "gigachat":
+            logger.warning("Неподдерживаемый LLM_PROVIDER: %s", self.provider)
+            return f"Провайдер {self.provider} пока не поддерживается. Проверьте настройки LLM_PROVIDER."
+
         context_text = "\n\n---\n\n".join(
-            [f"[Источник: {c.source}" + (f", стр. {c.page}]" if c.page else "]") + f"\n{c.text}"
-             for c in context_chunks]
+            f"[Источник: {chunk.source}"
+            + (f", стр. {chunk.page}]" if chunk.page else "]")
+            + f"\n{chunk.text}"
+            for chunk in context_chunks
         )
 
-        messages = self.message_formation(context_text, query)
+        try:
+            from gigachat import GigaChat
+            from gigachat.models import Chat
 
-        # Отправляем запрос и возвращаем строку с ответом
-        with GigaChat(**self.config) as client:
-            response = client.chat(Chat(messages=messages))
-            
-            return response.choices[0].message.content
+            # Не передаём system_prompt в конструктор SDK: он входит в messages.
+            client_config = {
+                "credentials": self.api_key,
+                "model": self.model,
+            }
+            if self.ca_bundle_file:
+                client_config["ca_bundle_file"] = self.ca_bundle_file
+
+            messages = self.message_formation(context_text, query)
+            with GigaChat(**client_config) as client:
+                response = client.chat(Chat(messages=messages))
+
+            answer = response.choices[0].message.content
+            if not isinstance(answer, str) or not answer.strip():
+                raise ValueError("GigaChat вернул пустой ответ")
+            return answer.strip()
+        except Exception:
+            logger.exception("Не удалось получить ответ от GigaChat")
+            sources = self._source_names(context_chunks)
+            return (
+                "Не удалось связаться с сервисом ответов. Попробуйте ещё раз позже.\n\n"
+                f"Найдены документы: **{sources}**."
+            )

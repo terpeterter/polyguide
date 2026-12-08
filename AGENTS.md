@@ -20,8 +20,8 @@ PolyGuide (ПолиГид) — campus info portal for Moscow Polytech: FastAPI b
 
 ## Gotchas that will bite
 
-- **`LLMClient.generate_answer` is a stub.** With a key set it returns literally `"Здесь будет реальный ответ от модели."`; the GigaChat/YandexGPT call is a `TODO` in `core/llm_client.py`. Debug text is not a bug to "fix" silently.
-- **`LLM_PROVIDER` in `.env.example` is unused** — only `LLM_API_KEY` is read.
+- **`LLMClient.generate_answer` подключается к GigaChat** при заданном ключе авторизации; без ключа возвращает отладочную выдержку. Основная переменная — `LLM_AUTHORIZATION_KEY`, старое имя `LLM_API_KEY` поддерживается для существующих `.env`.
+- **`LLM_PROVIDER` сейчас поддерживает только `gigachat`.** Для других значений выводится сообщение о неподдерживаемом провайдере.
 - **The index lives in memory.** BM25 is built in the FastAPI `lifespan`; `data/index/` does not exist and is gitignored. Restart the server after editing `data/documents/` or `config/*.json` (both are read once at startup).
 - **The static mount is the last line of `main.py`.** Register new `/api/*` routes above it or they get shadowed by the catch-all.
 - **Retrieval is BM25 over `\w+` tokens with no stemming/lemmatization.** Different Russian word forms weaken matches (`стипендию` can rank another document first than `стипендия`). Keep the same form in corpus text and in expected queries; don't document lemmatization that isn't there.
@@ -45,12 +45,12 @@ PolyGuide (ПолиГид) — campus info portal for Moscow Polytech: FastAPI b
 - `main` is branch-protected: work in `feature/*`, open a PR, no direct commits.
 - Data policy: public sources only, zero PII (see `docs/data-guide.md`) — no scraping the student portal, no personal data in fixtures.
 
-## Текущий статус модулей (для нового чата, обновлено 07.12.2026)
+## Текущий статус модулей (для нового чата, обновлено 08.12.2026)
 
 - **База знаний (`data/documents/`, `config/faq.json`, `config/contacts.json`):** ГОТОВО в `main` — 17 `.md` файлов, 53 FAQ в 6 категориях, 18 подразделений.
 - **Документация и материалы защиты (`docs/`):** ГОТОВО в `main` — `docs/data-guide.md`, актуальный `docs/triz-and-security.md` (FastAPI/JS/Render), `docs/research/` (JTBD, карта болей, презентация; изолированы от ИИ-ассистента).
 - **Модуль 1 (`core/document_loader.py`, Миша):** ГОТОВО в `doc_parcer` (ожидает мёржа в `main`) — 300–500 слов для PDF + разбивка `.md` по `##`-заголовкам (`respect_headings=True`), очистка PDF-переносов.
 - **Фронтенд (`frontend/`, Settelite):** ГОТОВО в `doc_parcer` (ожидает мёржа в `main`) — обновлённый дизайн, светлая/тёмная тема, глобальный поиск, экспорт расписания `.ics`, плавающий виджет ИИ; баги ревью и UI исправлены.
 - **Модуль 2 (`core/retriever.py`):** ГОТОВО — русская нормализация `ё → е`, Snowball-стемминг и отдельный экземпляр стеммера для каждого потока; добавлены проверки поиска.
-- **Модуль 3 (`core/llm_client.py`):** ОСТАЛОСЬ — подключить реальный LLM API (GigaChat / YandexGPT) вместо заглушки `"Здесь будет реальный ответ от модели."`.
+- **Модуль 3 (`core/llm_client.py`):** ГОТОВО — GigaChat API, системный промпт по умолчанию, обработка ошибок и локальный режим без ключа.
 - **Модуль 5 (`tests/`):** автотесты и офлайн-бенчмарк добавлены; 40 авторских типовых вопросов покрывают 17 документов. Метрики нужно перенести в пояснительную записку, которой пока нет в репозитории. Сбор реальных обезличенных вопросов остаётся отдельной задачей, если этого требует защита.
