@@ -67,7 +67,7 @@ def test_ask_with_sources(client):
         assert source["source"] and source["snippet"] and source["score"] > 0
 
 
-@pytest.mark.parametrize("question", ["   ", "zxqv987654"])
+@pytest.mark.parametrize("question", ["   ", "zxqv987654", "!!!"])
 def test_ask_without_context(client, question):
     response = client.post("/api/ask", json={"question": question})
     assert response.status_code == 200
