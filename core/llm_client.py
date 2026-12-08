@@ -118,7 +118,6 @@ class LLMClient:
                 "credentials": self.api_key,
                 "model": self.model,
                 "base_url": self.base_url,
-                "auth_url": os.getenv("GIGACHAT_AUTH_URL", "https://api.giga.chat/api/v2/oauth").strip(),
                 "scope": os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
             }
             if self.ca_bundle_file:
