@@ -10,7 +10,7 @@ PolyGuide (ПолиГид) — campus info portal for Moscow Polytech: FastAPI b
 
 - Local `.venv` is Python 3.14; `Dockerfile` pins `python:3.12-slim`. Keep code valid on both.
 - Ports `8501–8601` are often reserved on Windows — use `8000`.
-- No `.env` needed: without `LLM_API_KEY` the assistant runs in debug mode (returns retrieved fragments). That is the intended current behaviour.
+- No `.env` needed for offline use: without `LLM_AUTHORIZATION_KEY` (or legacy `LLM_API_KEY`) the assistant runs in debug mode and returns retrieved fragments.
 - Frontend has no build/watch step: `frontend/` is mounted at `/`, API at `/api/*`, same origin, relative `fetch` paths in `app.js`.
 - Install test dependencies with `.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt`, then run `.\.venv\Scripts\python.exe -m pytest -q`.
 - Run the offline retrieval benchmark with `.\.venv\Scripts\python.exe -m tests.benchmark --output tests/reports/benchmark.json`. It uses 40 author-written questions and does not call external APIs.
@@ -36,7 +36,7 @@ PolyGuide (ПолиГид) — campus info portal for Moscow Polytech: FastAPI b
 - `core/` — module boundaries match the team assignments in `project-plan.md`. `core/__init__.py` (`Chunk`, `SearchResult`) is the shared contract: changing it touches every module.
 - `config/faq.json` and `config/contacts.json` — served verbatim by `/api/faq` and `/api/contacts`, filtered by substring in Python, no index.
 - `frontend/` — `index.html`, `styles.css`, `app.js`; 4 sections, all UI text in Russian.
-- Docs: `project-plan.md` (spec, API contract table, roadmap), `docs/data-guide.md` (corpus rules), `docs/triz-and-security.md`. Untracked WIP: `pr1-frontend-review.md`, `docs/data-fixes.md`.
+- Docs: `project-plan.md` (spec, API contract table, roadmap), `docs/data-guide.md` (corpus rules), `docs/triz-and-security.md`.
 
 ## Conventions
 
@@ -49,8 +49,8 @@ PolyGuide (ПолиГид) — campus info portal for Moscow Polytech: FastAPI b
 
 - **База знаний (`data/documents/`, `config/faq.json`, `config/contacts.json`):** ГОТОВО в `main` — 17 `.md` файлов, 53 FAQ в 6 категориях, 18 подразделений.
 - **Документация и материалы защиты (`docs/`):** ГОТОВО в `main` — `docs/data-guide.md`, актуальный `docs/triz-and-security.md` (FastAPI/JS/Render), `docs/research/` (JTBD, карта болей, презентация; изолированы от ИИ-ассистента).
-- **Модуль 1 (`core/document_loader.py`, Миша):** ГОТОВО в `doc_parcer` (ожидает мёржа в `main`) — 300–500 слов для PDF + разбивка `.md` по `##`-заголовкам (`respect_headings=True`), очистка PDF-переносов.
-- **Фронтенд (`frontend/`, Settelite):** ГОТОВО в `doc_parcer` (ожидает мёржа в `main`) — обновлённый дизайн, светлая/тёмная тема, глобальный поиск, экспорт расписания `.ics`, плавающий виджет ИИ; баги ревью и UI исправлены.
-- **Модуль 2 (`core/retriever.py`):** ГОТОВО — русская нормализация `ё → е`, Snowball-стемминг и отдельный экземпляр стеммера для каждого потока; добавлены проверки поиска.
-- **Модуль 3 (`core/llm_client.py`):** ГОТОВО — GigaChat API, системный промпт по умолчанию, обработка ошибок и локальный режим без ключа.
-- **Модуль 5 (`tests/`):** автотесты и офлайн-бенчмарк добавлены; 40 авторских типовых вопросов покрывают 17 документов. Метрики нужно перенести в пояснительную записку, которой пока нет в репозитории. Сбор реальных обезличенных вопросов остаётся отдельной задачей, если этого требует защита.
+- **Модуль 1 (`core/document_loader.py`, Миша):** ГОТОВО в `main` — 300–500 слов для PDF + разбивка `.md` по `##`-заголовкам (`respect_headings=True`), очистка PDF-переносов.
+- **Фронтенд (`frontend/`, Settelite):** ГОТОВО в `main` — обновлённый дизайн, светлая/тёмная тема, глобальный поиск, экспорт расписания `.ics`, плавающий виджет ИИ; баги ревью и UI исправлены.
+- **Модуль 2 (`core/retriever.py`):** ГОТОВО в `main` — русская нормализация `ё → е`, Snowball-стемминг и отдельный экземпляр стеммера для каждого потока; добавлены проверки поиска.
+- **Модуль 3 (`core/llm_client.py`):** код интеграции GigaChat готов в `main` — системный промпт, обработка ошибок и локальный режим без ключа. В локальном окружении нет `LLM_AUTHORIZATION_KEY`/`LLM_API_KEY`, а SDK `gigachat` ещё не установлен в `.venv` (он объявлен в `requirements.txt`); для живых ответов нужно установить зависимости, задать ключ (в Render — как secret) и перезапустить сервис. Настройки Render не проверялись.
+- **Модуль 5 (`tests/`):** автотесты, офлайн-бенчмарк и метрики готовы; текущая проверка: 93 passed, 1 ожидаемый `xfail` в `ScheduleService(use_api=False)`. См. [`docs/пояснительная_записка.md`](docs/пояснительная_записка.md) и [`tests/reports/benchmark.json`](tests/reports/benchmark.json). Набор из 40 вопросов авторский, не основан на реальных обращениях студентов; сбор обезличенных вопросов остаётся отдельной задачей, если этого требует защита.
