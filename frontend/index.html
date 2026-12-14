@@ -6,12 +6,13 @@
     <title>ПолиГид | Московский Политех</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Press+Start+2P&display=swap" rel="stylesheet">
     <script>
         (function () {
             try {
                 var t = localStorage.getItem("polyguide_theme");
-                if (t === "dark" || t === "arzamas") {
+                if (t === "dark") t = "modern";
+                if (t === "modern" || t === "arzamas" || t === "novosib") {
                     document.documentElement.dataset.theme = t;
                 }
             } catch (e) {
@@ -19,7 +20,7 @@
             }
         })();
     </script>
-    <link rel="stylesheet" href="styles.css?v=20261208b">
+    <link rel="stylesheet" href="styles.css?v=20261212f">
 </head>
 <body>
     <header class="site-header">
@@ -37,7 +38,7 @@
                 <input
                     id="globalSearchInput"
                     type="search"
-                    placeholder="Поиск по базе знаний, контактам или вопрос ИИ..."
+                    placeholder="Поиск по FAQ, группе (241-321), контактам или ИИ..."
                     autocomplete="off"
                     aria-label="Глобальный поиск по порталу"
                 >
@@ -58,12 +59,12 @@
                     id="themeToggleBtn"
                     class="theme-toggle-btn"
                     type="button"
-                    aria-label="Переключить тему оформления"
+                    aria-label="Переключить тему оформления: 80s Сливочное Ретро / МосПолитех Модерн"
                     aria-pressed="false"
-                    title="Переключить светлую / тёмную тему"
+                    title="Переключить тему: 80s Ретро ↔ МосПолитех Модерн"
                 >
-                    <span id="themeToggleIcon" aria-hidden="true">🌙</span>
-                    <span id="themeToggleLabel">Тёмная</span>
+                    <span id="themeToggleIcon" aria-hidden="true">🕹️</span>
+                    <span id="themeToggleLabel">80s Ретро</span>
                 </button>
             </div>
         </div>
@@ -118,9 +119,10 @@
 
             <div id="homeTodayScheduleWrap" class="section-block hidden">
                 <div class="section-head">
-                    <h2 id="homeTodayTitle">📅 Пары на сегодня</h2>
+                    <h2 id="homeTodayTitle">📅 Сводка расписания</h2>
                     <button class="link-btn" type="button" data-goto-tab="schedule">Открыть полное расписание →</button>
                 </div>
+                <div id="homeTomorrowSummary" class="tomorrow-summary hidden"></div>
                 <div id="homeTodaySchedule" class="lessons-grid"></div>
             </div>
 
@@ -202,9 +204,15 @@
                     <h2>📅 Расписание учебных занятий</h2>
                     <p class="muted" id="scheduleStatusText">Загрузка статуса расписания...</p>
                 </div>
-                <button id="exportIcsBtn" class="secondary-btn" type="button" title="Скачать расписание для Google / Apple Календаря">
-                    📥 Экспорт в календарь (.ics)
-                </button>
+                <div class="schedule-head-actions">
+                    <div class="view-switcher" role="group" aria-label="Вид расписания">
+                        <button id="scheduleViewTableBtn" class="view-switch-btn active" type="button" data-schedule-view="table">📋 Таблица</button>
+                        <button id="scheduleViewCardsBtn" class="view-switch-btn" type="button" data-schedule-view="cards">🗂️ Карточки</button>
+                    </div>
+                    <button id="exportIcsBtn" class="secondary-btn" type="button" title="Скачать расписание для Google / Apple Календаря">
+                        📥 Экспорт в календарь (.ics)
+                    </button>
+                </div>
             </div>
 
             <div id="currentPairBanner" class="current-pair-banner hidden"></div>
@@ -248,6 +256,9 @@
                 </div>
             </div>
 
+            <div id="scheduleDayPills" class="day-pills-row" role="group" aria-label="Быстрый выбор дня недели"></div>
+            <div id="scheduleSummaryBar" class="schedule-summary-bar hidden"></div>
+
             <div id="scheduleContainer" class="schedule-results">
                 <div class="empty-state">Загрузка расписания...</div>
             </div>
@@ -266,6 +277,11 @@
                 <input id="wikiSearchInput" type="search" placeholder="Поиск по базе знаний и контактам (например: стипендия, общежитие, вычет, справка)...">
             </div>
             <div id="wikiEasterEggBanner" class="easter-egg-banner hidden"></div>
+
+            <div class="wiki-toolbar">
+                <span id="wikiMatchCount" class="wiki-match-count muted">Загрузка материалов...</span>
+                <button id="toggleAllFaqBtn" class="secondary-btn" type="button">📂 Развернуть все</button>
+            </div>
 
             <div id="faqCategoryPills" class="pills-row"></div>
             <div id="faqList" class="faq-list">
@@ -287,6 +303,7 @@
                     <h2>🤖 Интеллектуальный ИИ-консультант</h2>
                     <p class="muted">Отвечает на вопросы на основе документов базы знаний с указанием первоисточников</p>
                 </div>
+                <button id="clearTabChatBtn" class="secondary-btn" type="button" title="Очистить историю диалога">🧹 Очистить чат</button>
             </div>
 
             <div class="chips-row" id="quickQuestionsRow">
@@ -344,6 +361,13 @@
             </div>
             <div class="floating-ai-actions">
                 <button
+                    id="floatingAiClearBtn"
+                    class="floating-icon-btn"
+                    type="button"
+                    title="Очистить диалог"
+                    aria-label="Очистить историю диалога"
+                >🧹</button>
+                <button
                     id="floatingAiMaxBtn"
                     class="floating-icon-btn"
                     type="button"
@@ -383,7 +407,10 @@
 
     <footer class="site-footer">
         <div class="container footer-inner">
-            <span>🧭 ПолиГид (PolyGuide) · Московский Политех · 2026</span>
+            <div class="footer-status-group">
+                <span>🧭 ПолиГид (PolyGuide) · Московский Политех · 2026</span>
+                <span id="footerClock" class="footer-clock"></span>
+            </div>
             <div class="footer-links">
                 <a href="https://mospolytech.ru/" target="_blank" rel="noopener noreferrer">mospolytech.ru</a>
                 <a href="https://rasp.dmami.ru/" target="_blank" rel="noopener noreferrer">rasp.dmami.ru</a>
@@ -392,6 +419,32 @@
         </div>
     </footer>
 
-    <script src="app.js?v=20261208b" defer></script>
+    <!-- [TEMP_LUDKA_START] Временная пасхалка «Лудка» -->
+    <div id="ludkaModal" class="ludka-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="ludkaModalTitle">
+        <div class="ludka-dialog">
+            <div class="ludka-header">
+                <span id="ludkaModalTitle">🎰 Мини-казино Политеха</span>
+                <button id="ludkaCloseBtn" class="floating-icon-btn" type="button" aria-label="Закрыть окно">✕</button>
+            </div>
+            <div class="ludka-body">
+                <p class="ludka-hint">Собери минимум 3 буквы <strong>М</strong> среди 5 слотов (<code>Math.random()</code>):</p>
+                <div class="ludka-reels">
+                    <div id="ludkaReel1" class="ludka-reel">?</div>
+                    <div id="ludkaReel2" class="ludka-reel">?</div>
+                    <div id="ludkaReel3" class="ludka-reel">?</div>
+                    <div id="ludkaReel4" class="ludka-reel">?</div>
+                    <div id="ludkaReel5" class="ludka-reel">?</div>
+                </div>
+                <div id="ludkaResultBanner" class="ludka-result-banner">Нажмите «Крутить», чтобы испытать удачу!</div>
+                <div class="ludka-actions">
+                    <button id="ludkaSpinBtn" class="ludka-spin-btn" type="button">🎲 Крутить!</button>
+                    <span id="ludkaSpinsCount" class="muted">Попыток: 0</span>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- [TEMP_LUDKA_END] -->
+
+    <script src="app.js?v=20261212f" defer></script>
 </body>
 </html>
