@@ -1,6 +1,14 @@
 "use strict";
 
 const DAYS_ORDER = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"];
+const DAYS_SHORT = {
+    "Понедельник": "Пн",
+    "Вторник": "Вт",
+    "Среда": "Ср",
+    "Четверг": "Чт",
+    "Пятница": "Пт",
+    "Суббота": "Сб",
+};
 const JS_DAY_TO_RU = {
     0: "Воскресенье",
     1: "Понедельник",
@@ -39,6 +47,7 @@ const STORAGE_KEYS = {
     day: "polyguide_day",
     weekMode: "polyguide_week_mode",
     session: "polyguide_session",
+    scheduleView: "polyguide_schedule_view",
 };
 
 const ROLE_SPOTLIGHTS = {
@@ -81,21 +90,24 @@ const VALID_ROLES = new Set(Object.keys(ROLE_SPOTLIGHTS));
 const VALID_DAYS = new Set(["ALL", ...DAYS_ORDER]);
 const VALID_WEEK_MODES = new Set(["current", "next", "prev", "all"]);
 
-const VALID_THEMES = new Set(["light", "dark", "arzamas"]);
-const savedTheme = storageGet(STORAGE_KEYS.theme, "light");
+const VALID_THEMES = new Set(["retro", "modern", "arzamas", "novosib"]);
+const rawSavedTheme = storageGet(STORAGE_KEYS.theme, "retro");
+const migratedTheme = rawSavedTheme === "dark" ? "modern" : rawSavedTheme === "light" ? "retro" : rawSavedTheme;
 const savedRole = storageGet(STORAGE_KEYS.role, "student");
 const savedDay = storageGet(STORAGE_KEYS.day, "");
 const savedWeekMode = storageGet(STORAGE_KEYS.weekMode, "current");
 const savedSession = Number(storageGet(STORAGE_KEYS.session, "0"));
+const savedScheduleView = storageGet(STORAGE_KEYS.scheduleView, "table");
 
 const state = {
-    theme: VALID_THEMES.has(savedTheme) ? savedTheme : "light",
+    theme: VALID_THEMES.has(migratedTheme) ? migratedTheme : "retro",
     role: VALID_ROLES.has(savedRole) ? savedRole : "student",
     groups: [],
     selectedGroup: storageGet(STORAGE_KEYS.group, "241-321") || "241-321",
     selectedDay: VALID_DAYS.has(savedDay) ? savedDay : getDefaultDayName(),
     weekMode: VALID_WEEK_MODES.has(savedWeekMode) ? savedWeekMode : "current",
     session: savedSession === 1 ? 1 : 0,
+    scheduleView: savedScheduleView === "cards" ? "cards" : "table",
     scheduleCache: new Map(),
     scheduleReqId: 0,
     todayReqId: 0,
@@ -194,9 +206,9 @@ function formatSourceHtml(sourceText) {
 }
 
 function applyTheme(theme) {
-    const normalized = VALID_THEMES.has(theme) ? theme : "light";
+    const normalized = VALID_THEMES.has(theme) ? theme : "retro";
     state.theme = normalized;
-    if (normalized === "light") {
+    if (normalized === "retro") {
         delete document.documentElement.dataset.theme;
     } else {
         document.documentElement.dataset.theme = normalized;
@@ -207,16 +219,19 @@ function applyTheme(theme) {
     const icon = document.getElementById("themeToggleIcon");
     const label = document.getElementById("themeToggleLabel");
     if (btn && icon && label) {
-        btn.setAttribute("aria-pressed", String(normalized !== "light"));
-        if (normalized === "dark") {
-            icon.textContent = "☀️";
-            label.textContent = "Светлая";
+        btn.setAttribute("aria-pressed", String(normalized !== "retro"));
+        if (normalized === "modern") {
+            icon.textContent = "⚡";
+            label.textContent = "МосПолитех Модерн";
         } else if (normalized === "arzamas") {
             icon.textContent = "🍒";
             label.textContent = "Арзамас";
+        } else if (normalized === "novosib") {
+            icon.textContent = "❄️";
+            label.textContent = "Новосиб";
         } else {
-            icon.textContent = "🌙";
-            label.textContent = "Тёмная";
+            icon.textContent = "🕹️";
+            label.textContent = "80s Ретро";
         }
     }
 
@@ -229,26 +244,61 @@ function renderWikiEasterEgg() {
         return;
     }
     const q = state.wikiQuery.trim().toLowerCase();
-    if (!q.includes("арзамас")) {
+    const hasArzamas = q.includes("арзамас");
+    const hasNovosib = q.includes("новосиб");
+    /* [TEMP_LUDKA_START] */
+    const hasLudka = q.includes("лудка");
+    /* [TEMP_LUDKA_END] */
+    if (!hasArzamas && !hasNovosib && !hasLudka) {
         banner.classList.add("hidden");
         banner.innerHTML = "";
         return;
     }
-    const isArzamas = state.theme === "arzamas";
-    const btnText = isArzamas
-        ? "☀️ Вернуть обычную тему"
-        : "🍒 Включить бордово-белую тему";
-    banner.classList.remove("hidden");
-    banner.innerHTML = `
-        <span>✨ <strong>Секретный режим «Арзамас» найден!</strong> ${isArzamas ? "Бордово-белая тема сейчас активна." : "Можно переключить оформление портала в бордово-белую палитру."}</span>
-        <button id="wikiArzamasBtn" class="card-action" type="button">${btnText}</button>
-    `;
-    const btn = document.getElementById("wikiArzamasBtn");
-    if (btn) {
-        btn.addEventListener("click", () => {
-            applyTheme(state.theme === "arzamas" ? "light" : "arzamas");
-        });
+
+    const parts = [];
+    if (hasArzamas) {
+        const isActive = state.theme === "arzamas";
+        parts.push(`
+            <div class="easter-egg-banner-row">
+                <span>✨ <strong>Секретный режим «Арзамас» найден!</strong> ${isActive ? "Бордово-белая тема сейчас активна." : "Можно переключить оформление портала в бордово-белую палитру."}</span>
+                <button class="card-action" type="button" data-wiki-secret-theme="arzamas">${isActive ? "🕹️ Вернуть «80s Ретро»" : "🍒 Включить бордово-белую тему"}</button>
+            </div>
+        `);
     }
+    if (hasNovosib) {
+        const isActive = state.theme === "novosib";
+        parts.push(`
+            <div class="easter-egg-banner-row">
+                <span>✨ <strong>Секретный режим «Новосиб» найден!</strong> ${isActive ? "Фиолетово-белая тема сейчас активна." : "Можно переключить оформление портала в фиолетово-белую палитру."}</span>
+                <button class="card-action" type="button" data-wiki-secret-theme="novosib">${isActive ? "🕹️ Вернуть «80s Ретро»" : "❄️ Включить фиолетово-белую тему"}</button>
+            </div>
+        `);
+    }
+    /* [TEMP_LUDKA_START] */
+    if (hasLudka) {
+        parts.push(`
+            <div class="easter-egg-banner-row">
+                <span>🎰 <strong>Секретный режим «Лудка» найден!</strong> Мини-автомат Политеха готов к запуску.</span>
+                <button id="wikiLudkaBtn" class="card-action" type="button">🎲 Открыть мини-казино</button>
+            </div>
+        `);
+    }
+    /* [TEMP_LUDKA_END] */
+
+    banner.classList.remove("hidden");
+    banner.innerHTML = parts.join("");
+    banner.querySelectorAll("[data-wiki-secret-theme]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const target = btn.dataset.wikiSecretTheme === "novosib" ? "novosib" : "arzamas";
+            applyTheme(state.theme === target ? "retro" : target);
+        });
+    });
+    /* [TEMP_LUDKA_START] */
+    const ludkaBtn = document.getElementById("wikiLudkaBtn");
+    if (ludkaBtn) {
+        ludkaBtn.addEventListener("click", openLudkaModal);
+    }
+    /* [TEMP_LUDKA_END] */
 }
 
 async function fetchJson(url, options = {}) {
@@ -299,6 +349,49 @@ function getBadgeClass(lessonType) {
         return "lab";
     }
     return "";
+}
+
+function getLessonTypeKey(lessonType) {
+    const lower = String(lessonType || "").toLowerCase();
+    if (lower.includes("лекц")) {
+        return "lecture";
+    }
+    if (lower.includes("лаб")) {
+        return "lab";
+    }
+    return "practice";
+}
+
+function isLessonActiveNow(lesson, dayName, forceCurrentWeek = false) {
+    if (!dayName || (!forceCurrentWeek && state.weekMode !== "current")) {
+        return false;
+    }
+    const now = new Date();
+    const todayName = JS_DAY_TO_RU[now.getDay()];
+    if (dayName !== todayName) {
+        return false;
+    }
+    const startMin = timeToMinutes(lesson.time_start);
+    const endMin = timeToMinutes(lesson.time_end);
+    if (startMin === null || endMin === null) {
+        return false;
+    }
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    return nowMin >= startMin && nowMin <= endMin;
+}
+
+function updateFooterClock() {
+    const clockEl = document.getElementById("footerClock");
+    if (!clockEl) {
+        return;
+    }
+    const now = new Date();
+    const dayRu = DAYS_SHORT[JS_DAY_TO_RU[now.getDay()]] || "Вс";
+    const dd = String(now.getDate()).padStart(2, "0");
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const hh = String(now.getHours()).padStart(2, "0");
+    const min = String(now.getMinutes()).padStart(2, "0");
+    clockEl.textContent = `🕒 ${dayRu}, ${dd}.${mm} · ${hh}:${min}`;
 }
 
 /* ---------- Работа с датами учебной недели ---------- */
@@ -484,8 +577,10 @@ function renderCurrentPairBanner(weekData) {
     }
 }
 
-function renderLessonCard(lesson) {
+function renderLessonCard(lesson, dayName = "", forceCurrentWeek = false) {
     const badgeClass = getBadgeClass(lesson.lesson_type);
+    const typeKey = getLessonTypeKey(lesson.lesson_type);
+    const isActive = isLessonActiveNow(lesson, dayName, forceCurrentWeek);
     const link = safeHttpUrl(lesson.e_link);
     const teacherName = lesson.teacher && lesson.teacher.trim()
         ? lesson.teacher.trim()
@@ -498,11 +593,12 @@ function renderLessonCard(lesson) {
     const linkHtml = link
         ? `<span>🔗 <a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">Ссылка на занятие</a></span>`
         : "";
+    const liveTag = isActive ? `<span class="live-pair-tag">LIVE</span>` : "";
 
     return `
-        <article class="lesson-card">
+        <article class="lesson-card type-${typeKey}${isActive ? " lesson-active-now" : ""}">
             <div class="lesson-top">
-                <strong>Пара ${escapeHtml(lesson.number)} · ${escapeHtml(lesson.time_start)} — ${escapeHtml(lesson.time_end)}</strong>
+                <strong>Пара ${escapeHtml(lesson.number)} · ${escapeHtml(lesson.time_start)} — ${escapeHtml(lesson.time_end)}${liveTag}</strong>
                 <span class="lesson-badge ${badgeClass}">${escapeHtml(lesson.lesson_type)}</span>
             </div>
             <div class="lesson-subject">${escapeHtml(lesson.subject)}</div>
@@ -514,6 +610,137 @@ function renderLessonCard(lesson) {
             </div>
         </article>
     `;
+}
+
+function renderScheduleTable(lessons, dayName = "") {
+    const rowsHtml = lessons
+        .map((lesson) => {
+            const badgeClass = getBadgeClass(lesson.lesson_type);
+            const typeKey = getLessonTypeKey(lesson.lesson_type);
+            const isActive = isLessonActiveNow(lesson, dayName);
+            const link = safeHttpUrl(lesson.e_link);
+            const teacherName = lesson.teacher && lesson.teacher.trim()
+                ? lesson.teacher.trim()
+                : "Не указан";
+            const campusText = String(lesson.campus || "").trim() || "Московский Политех";
+            const roomHtml = formatRoomHtml(lesson.room);
+            const datesNote = lesson.dates
+                ? `<div class="table-dates-note">📅 ${escapeHtml(lesson.dates)}</div>`
+                : "";
+            const linkNote = link
+                ? `<div class="table-dates-note">🔗 <a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">Ссылка на занятие</a></div>`
+                : "";
+            const liveTag = isActive ? `<span class="live-pair-tag">LIVE</span>` : "";
+
+            return `
+                <tr class="row-${typeKey}${isActive ? " lesson-active-now" : ""}">
+                    <td class="table-time-cell">
+                        <strong>Пара ${escapeHtml(lesson.number)}</strong>${liveTag}<br>
+                        <span>${escapeHtml(lesson.time_start)}–${escapeHtml(lesson.time_end)}</span>
+                    </td>
+                    <td>
+                        <div class="table-subject-title">${escapeHtml(lesson.subject)}</div>
+                        ${datesNote}
+                        ${linkNote}
+                    </td>
+                    <td><span class="lesson-badge ${badgeClass}">${escapeHtml(lesson.lesson_type)}</span></td>
+                    <td>${escapeHtml(teacherName)}</td>
+                    <td>ауд. ${roomHtml} <span class="muted">(${escapeHtml(campusText)})</span></td>
+                </tr>
+            `;
+        })
+        .join("");
+
+    return `
+        <div class="schedule-table-wrap">
+            <table class="schedule-table">
+                <thead>
+                    <tr>
+                        <th>Пара / Время</th>
+                        <th>Дисциплина</th>
+                        <th>Тип</th>
+                        <th>Преподаватель</th>
+                        <th>Аудитория и корпус</th>
+                    </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+            </table>
+        </div>
+    `;
+}
+
+function updateScheduleViewButtons() {
+    document.querySelectorAll("[data-schedule-view]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.scheduleView === state.scheduleView);
+    });
+}
+
+function renderScheduleDayPills() {
+    const wrap = document.getElementById("scheduleDayPills");
+    if (!wrap) {
+        return;
+    }
+    const todayName = JS_DAY_TO_RU[new Date().getDay()];
+    const pills = [
+        ...DAYS_ORDER.map((d) => ({ value: d, label: DAYS_SHORT[d] || d, isToday: d === todayName })),
+        { value: "ALL", label: "Вся неделя", isToday: false },
+    ];
+    wrap.innerHTML = pills
+        .map((p) => {
+            const activeCls = state.selectedDay === p.value ? " active" : "";
+            const todayCls = p.isToday ? " is-today" : "";
+            const todayDot = p.isToday ? " •" : "";
+            return `<button class="day-pill-btn${activeCls}${todayCls}" type="button" data-day-pill="${escapeHtml(p.value)}">${escapeHtml(p.label)}${todayDot}</button>`;
+        })
+        .join("");
+}
+
+function renderScheduleSummaryBar(lessons) {
+    const bar = document.getElementById("scheduleSummaryBar");
+    if (!bar) {
+        return;
+    }
+    if (!lessons || lessons.length === 0) {
+        bar.classList.add("hidden");
+        bar.innerHTML = "";
+        return;
+    }
+    let lectures = 0;
+    let labs = 0;
+    let practices = 0;
+    const campuses = new Set();
+
+    lessons.forEach((lesson) => {
+        const key = getLessonTypeKey(lesson.lesson_type);
+        if (key === "lecture") {
+            lectures += 1;
+        } else if (key === "lab") {
+            labs += 1;
+        } else {
+            practices += 1;
+        }
+        const campus = String(lesson.campus || "").trim();
+        if (campus) {
+            campuses.add(campus);
+        }
+    });
+
+    const parts = [`<span class="summary-chip">📚 Всего пар: ${lessons.length}</span>`];
+    if (lectures > 0) {
+        parts.push(`<span class="summary-chip">🟡 Лекций: ${lectures}</span>`);
+    }
+    if (practices > 0) {
+        parts.push(`<span class="summary-chip">🔵 Практик: ${practices}</span>`);
+    }
+    if (labs > 0) {
+        parts.push(`<span class="summary-chip">🟣 Лаб.: ${labs}</span>`);
+    }
+    if (campuses.size > 0) {
+        parts.push(`<span class="summary-chip">📍 ${escapeHtml(Array.from(campuses).join(", "))}</span>`);
+    }
+
+    bar.innerHTML = parts.join("");
+    bar.classList.remove("hidden");
 }
 
 function renderRoleSpotlight() {
@@ -539,6 +766,7 @@ async function fetchWeekSchedule(group, session) {
 async function renderHomeTodaySchedule() {
     const wrap = document.getElementById("homeTodayScheduleWrap");
     const container = document.getElementById("homeTodaySchedule");
+    const tomorrowEl = document.getElementById("homeTomorrowSummary");
     const titleEl = document.getElementById("homeTodayTitle");
 
     if (state.role !== "student") {
@@ -547,10 +775,17 @@ async function renderHomeTodaySchedule() {
     }
 
     wrap.classList.remove("hidden");
+    const jsToday = new Date().getDay();
     const todayName = getDefaultDayName();
+    const tomorrowRu = JS_DAY_TO_RU[(jsToday + 1) % 7];
     const reqId = ++state.todayReqId;
-    titleEl.textContent = `📅 Пары на ${todayName.toLowerCase()} (группа ${state.selectedGroup})`;
+    titleEl.textContent = jsToday === 0
+        ? `📅 Ближайшие пары — понедельник (группа ${state.selectedGroup})`
+        : `📅 Пары на ${todayName.toLowerCase()} (группа ${state.selectedGroup})`;
     container.innerHTML = `<div class="empty-state">Загрузка расписания на сегодня...</div>`;
+    if (tomorrowEl) {
+        tomorrowEl.classList.add("hidden");
+    }
 
     try {
         const data = await fetchWeekSchedule(state.selectedGroup, 0);
@@ -559,11 +794,33 @@ async function renderHomeTodaySchedule() {
         }
         const rawLessons = (data.days && data.days[todayName]) || [];
         const lessons = filterLessonsByWeekMode(rawLessons, "current", 0);
+
+        if (tomorrowEl) {
+            if (!tomorrowRu || tomorrowRu === "Воскресенье") {
+                tomorrowEl.innerHTML = `<span>🗓️ <strong>Завтра (воскресенье):</strong> выходной день</span><span class="muted">Хорошего отдыха!</span>`;
+            } else {
+                const rawTomorrow = (data.days && data.days[tomorrowRu]) || [];
+                const tomorrowLessons = filterLessonsByWeekMode(rawTomorrow, "current", 0);
+                if (tomorrowLessons.length === 0) {
+                    tomorrowEl.innerHTML = `<span>🗓️ <strong>Завтра (${escapeHtml(tomorrowRu.toLowerCase())}):</strong> пар нет</span><span class="muted">Группа ${escapeHtml(state.selectedGroup)}</span>`;
+                } else {
+                    const first = tomorrowLessons[0];
+                    const last = tomorrowLessons[tomorrowLessons.length - 1];
+                    const campus = String(first.campus || "").trim() || "Московский Политех";
+                    tomorrowEl.innerHTML = `
+                        <span>🗓️ <strong>Завтра (${escapeHtml(tomorrowRu.toLowerCase())}):</strong> ${tomorrowLessons.length} пар(ы), ${escapeHtml(first.time_start)}–${escapeHtml(last.time_end)}</span>
+                        <span class="muted">Первая: ${escapeHtml(first.subject)} (${escapeHtml(campus)})</span>
+                    `;
+                }
+            }
+            tomorrowEl.classList.remove("hidden");
+        }
+
         if (lessons.length === 0) {
             container.innerHTML = `<div class="empty-state">На ${escapeHtml(todayName)} актуальных занятий нет.</div>`;
             return;
         }
-        container.innerHTML = lessons.map(renderLessonCard).join("");
+        container.innerHTML = lessons.map((lesson) => renderLessonCard(lesson, todayName, true)).join("");
     } catch (err) {
         if (reqId !== state.todayReqId) {
             return;
@@ -593,8 +850,11 @@ function populateGroupSelect(groups) {
 async function loadScheduleView() {
     const container = document.getElementById("scheduleContainer");
     const statusText = document.getElementById("scheduleStatusText");
+    updateScheduleViewButtons();
+    renderScheduleDayPills();
 
     if (!state.selectedGroup) {
+        renderScheduleSummaryBar([]);
         container.innerHTML = `<div class="empty-state">Выберите академическую группу.</div>`;
         return;
     }
@@ -624,19 +884,26 @@ async function loadScheduleView() {
 
         const daysToRender = state.selectedDay === "ALL" ? DAYS_ORDER : [state.selectedDay];
         let renderedSections = 0;
+        const allFilteredLessons = [];
         const htmlParts = [];
 
         for (const dayName of daysToRender) {
             const rawLessons = (data.days && data.days[dayName]) || [];
             const lessons = filterLessonsByWeekMode(rawLessons, state.weekMode, state.session);
+            allFilteredLessons.push(...lessons);
 
             if (state.selectedDay === "ALL" && lessons.length === 0) {
                 continue;
             }
             renderedSections += 1;
-            const body = lessons.length > 0
-                ? `<div class="lessons-grid">${lessons.map(renderLessonCard).join("")}</div>`
-                : `<div class="empty-state">На ${escapeHtml(dayName)} занятий не найдено.</div>`;
+            let body;
+            if (lessons.length === 0) {
+                body = `<div class="empty-state">На ${escapeHtml(dayName)} занятий не найдено.</div>`;
+            } else if (state.scheduleView === "table") {
+                body = renderScheduleTable(lessons, dayName);
+            } else {
+                body = `<div class="lessons-grid">${lessons.map((lesson) => renderLessonCard(lesson, dayName)).join("")}</div>`;
+            }
 
             htmlParts.push(`
                 <div class="day-section">
@@ -645,6 +912,8 @@ async function loadScheduleView() {
                 </div>
             `);
         }
+
+        renderScheduleSummaryBar(allFilteredLessons);
 
         if (renderedSections === 0) {
             const hint = state.session === 0
@@ -658,6 +927,7 @@ async function loadScheduleView() {
         if (reqId !== state.scheduleReqId) {
             return;
         }
+        renderScheduleSummaryBar([]);
         statusText.textContent = "⚠️ Ошибка загрузки расписания";
         container.innerHTML = `<div class="empty-state">Ошибка: ${escapeHtml(err.message)}</div>`;
     }
@@ -874,11 +1144,120 @@ function openFaqItemByRef(catIdx, itemIdx) {
     }
 }
 
+function copyTextWithFeedback(text, btnEl) {
+    const val = String(text || "").trim();
+    if (!val) {
+        return;
+    }
+    const finish = () => {
+        if (!btnEl) {
+            return;
+        }
+        const orig = btnEl.dataset.origLabel || btnEl.textContent;
+        btnEl.dataset.origLabel = orig;
+        btnEl.textContent = "✓ Скопировано";
+        btnEl.classList.add("copied");
+        setTimeout(() => {
+            btnEl.textContent = orig;
+            btnEl.classList.remove("copied");
+        }, 1400);
+    };
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(val).then(finish).catch(() => {});
+        return;
+    }
+    try {
+        const ta = document.createElement("textarea");
+        ta.value = val;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+        finish();
+    } catch {
+        // Игнорируем недоступность буфера обмена
+    }
+}
+
+function formatPhonesHtml(rawPhone) {
+    const raw = String(rawPhone || "").trim();
+    if (!raw || raw === "—") {
+        return escapeHtml(raw || "—");
+    }
+    const phoneRegex = /(\+?\d[\d\s()-]{5,}\d)/g;
+    let out = "";
+    let lastIndex = 0;
+    let match;
+    while ((match = phoneRegex.exec(raw)) !== null) {
+        out += escapeHtml(raw.slice(lastIndex, match.index));
+        const display = match[1].trim();
+        const digits = display.replace(/[^\d+]/g, "");
+        if (digits.replace(/\D/g, "").length >= 6) {
+            out += `<a href="tel:${escapeHtml(digits)}">${escapeHtml(display)}</a>`;
+        } else {
+            out += escapeHtml(display);
+        }
+        lastIndex = phoneRegex.lastIndex;
+    }
+    out += escapeHtml(raw.slice(lastIndex));
+    return out;
+}
+
+function formatEmailsHtml(rawEmail) {
+    const raw = String(rawEmail || "").trim();
+    if (!raw || raw === "—") {
+        return escapeHtml(raw || "—");
+    }
+    const emailRegex = /([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g;
+    let out = "";
+    let lastIndex = 0;
+    let match;
+    while ((match = emailRegex.exec(raw)) !== null) {
+        out += escapeHtml(raw.slice(lastIndex, match.index));
+        const email = match[1];
+        out += `<a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>`;
+        lastIndex = emailRegex.lastIndex;
+    }
+    out += escapeHtml(raw.slice(lastIndex));
+    return out;
+}
+
+function updateWikiMatchCount(faqCount, contactCount) {
+    const el = document.getElementById("wikiMatchCount");
+    if (!el) {
+        return;
+    }
+    el.textContent = `Найдено: статей — ${faqCount} · подразделений — ${contactCount}`;
+}
+
+function syncToggleAllFaqButton() {
+    const btn = document.getElementById("toggleAllFaqBtn");
+    const listEl = document.getElementById("faqList");
+    if (!btn || !listEl) {
+        return;
+    }
+    const items = listEl.querySelectorAll("details.faq-item");
+    if (items.length === 0) {
+        btn.classList.add("hidden");
+        return;
+    }
+    btn.classList.remove("hidden");
+    const allOpen = Array.from(items).every((d) => d.open);
+    btn.textContent = allOpen ? "📁 Свернуть все" : "📂 Развернуть все";
+}
+
 function renderFaqCategoryPills() {
     const pillsRow = document.getElementById("faqCategoryPills");
+    const totalCount = state.faqCategories.reduce((sum, c) => sum + ((c.items && c.items.length) || 0), 0);
     const pills = [
-        { id: "ALL", title: "Все темы" },
-        ...state.faqCategories.map((cat) => ({ id: cat.id, title: cat.title })),
+        { id: "ALL", title: `Все темы (${totalCount})` },
+        ...state.faqCategories.map((cat) => ({
+            id: cat.id,
+            title: `${cat.title} (${(cat.items && cat.items.length) || 0})`,
+        })),
     ];
 
     pillsRow.innerHTML = pills
@@ -892,7 +1271,7 @@ function renderFaqCategoryPills() {
         btn.addEventListener("click", () => {
             state.selectedFaqCategory = btn.dataset.faqCat || "ALL";
             renderWikiEasterEgg();
-    renderFaqCategoryPills();
+            renderFaqCategoryPills();
             renderFaqList();
         });
     });
@@ -902,6 +1281,7 @@ function renderFaqList() {
     const listEl = document.getElementById("faqList");
     const q = state.wikiQuery.trim().toLowerCase();
     const sections = [];
+    let totalMatchedFaq = 0;
 
     state.faqCategories.forEach((category, catIdx) => {
         if (state.selectedFaqCategory !== "ALL" && category.id !== state.selectedFaqCategory) {
@@ -920,6 +1300,7 @@ function renderFaqList() {
         if (matchedEntries.length === 0) {
             return;
         }
+        totalMatchedFaq += matchedEntries.length;
 
         const itemsHtml = matchedEntries
             .map(({ item, itemIdx }) => {
@@ -964,6 +1345,10 @@ function renderFaqList() {
     listEl.innerHTML = sections.length > 0
         ? sections.join("")
         : `<div class="empty-state">По вашему запросу статьи в базе знаний не найдены.</div>`;
+
+    state.lastFaqMatchCount = totalMatchedFaq;
+    updateWikiMatchCount(state.lastFaqMatchCount || 0, state.lastContactMatchCount || 0);
+    syncToggleAllFaqButton();
 }
 
 function renderContactsGrid() {
@@ -981,24 +1366,33 @@ function renderContactsGrid() {
         }
     });
 
+    state.lastContactMatchCount = filtered.length;
+    updateWikiMatchCount(state.lastFaqMatchCount || 0, state.lastContactMatchCount || 0);
+
     if (filtered.length === 0) {
         grid.innerHTML = `<div class="empty-state">Подходящие подразделения не найдены.</div>`;
         return;
     }
 
     grid.innerHTML = filtered
-        .map(
-            ({ dep, idx }) => `
+        .map(({ dep, idx }) => {
+            const phoneCopyBtn = dep.phone && dep.phone !== "—"
+                ? `<button class="copy-mini-btn" type="button" data-copy-text="${escapeHtml(dep.phone)}">📋 Копировать</button>`
+                : "";
+            const emailCopyBtn = dep.email && dep.email !== "—"
+                ? `<button class="copy-mini-btn" type="button" data-copy-text="${escapeHtml(dep.email)}">📋 Копировать</button>`
+                : "";
+            return `
             <article class="contact-card" id="contact-card-${idx}">
                 <h4>📍 ${escapeHtml(dep.name)}</h4>
                 <p class="contact-desc">${escapeHtml(dep.description)}</p>
                 <div class="contact-line"><strong>Адрес:</strong> ${escapeHtml(dep.address)}</div>
-                <div class="contact-line"><strong>Телефон:</strong> ${escapeHtml(dep.phone)}</div>
-                <div class="contact-line"><strong>Email:</strong> ${escapeHtml(dep.email)}</div>
+                <div class="contact-line"><strong>Телефон:</strong> ${formatPhonesHtml(dep.phone)} ${phoneCopyBtn}</div>
+                <div class="contact-line"><strong>Email:</strong> ${formatEmailsHtml(dep.email)} ${emailCopyBtn}</div>
                 <div class="contact-line"><strong>График:</strong> ${escapeHtml(dep.schedule)}</div>
             </article>
-        `
-        )
+        `;
+        })
         .join("");
 }
 
@@ -1019,16 +1413,48 @@ function renderGlobalSearchDropdown(queryText) {
     const qLower = q.toLowerCase();
     const itemsHtml = [];
 
-    // Секретная пасхалка: «Арзамас» переключает на бордово-белую тему
+    // Секретные пасхалки: «Арзамас» (бордово-белая) и «Новосиб» (фиолетово-белая)
     if (qLower.includes("арзамас")) {
         const isArzamas = state.theme === "arzamas";
         itemsHtml.push(`
             <button class="search-dropdown-item search-dropdown-secret" type="button" data-secret-theme="arzamas">
                 <span>🍒 ${isArzamas ? "Выключить бордово-белую тему «Арзамас»" : "Секретная тема «Арзамас» · Бордово-белая палитра"}</span>
-                <span class="search-dropdown-meta">${isArzamas ? "Вернуть стандартное оформление" : "Нажмите, чтобы переключить оформление"}</span>
+                <span class="search-dropdown-meta">${isArzamas ? "Вернуть тему по умолчанию" : "Нажмите, чтобы переключить оформление"}</span>
             </button>
         `);
     }
+    if (qLower.includes("новосиб")) {
+        const isNovosib = state.theme === "novosib";
+        itemsHtml.push(`
+            <button class="search-dropdown-item search-dropdown-secret" type="button" data-secret-theme="novosib">
+                <span>❄️ ${isNovosib ? "Выключить фиолетово-белую тему «Новосиб»" : "Секретная тема «Новосиб» · Фиолетово-белая палитра"}</span>
+                <span class="search-dropdown-meta">${isNovosib ? "Вернуть тему по умолчанию" : "Нажмите, чтобы переключить оформление"}</span>
+            </button>
+        `);
+    }
+    /* [TEMP_LUDKA_START] */
+    if (qLower.includes("лудка")) {
+        itemsHtml.push(`
+            <button class="search-dropdown-item search-dropdown-secret" type="button" data-secret-ludka="1">
+                <span>🎰 Секретное мини-казино «Лудка» · Выбей три «М»!</span>
+                <span class="search-dropdown-meta">Нажмите или нажмите Enter, чтобы открыть автомат</span>
+            </button>
+        `);
+    }
+    /* [TEMP_LUDKA_END] */
+
+    // Совпадения по учебным группам
+    const groupHits = state.groups
+        .filter((grp) => grp.toLowerCase().includes(qLower))
+        .slice(0, 3);
+    groupHits.forEach((grp) => {
+        itemsHtml.push(`
+            <button class="search-dropdown-item" type="button" data-search-group="${escapeHtml(grp)}">
+                <span>📅 Группа ${escapeHtml(grp)}</span>
+                <span class="search-dropdown-meta">Открыть расписание группы</span>
+            </button>
+        `);
+    });
 
     // Совпадения по FAQ
     let faqHits = 0;
@@ -1089,7 +1515,9 @@ function hideGlobalSearchDropdown() {
 
 /* ---------- Чат ИИ-консультанта и плавающий виджет ---------- */
 
-function createChatBubbleElement(role, htmlBody, sources = []) {
+const WELCOME_CHAT_HTML = "Здравствуйте! Я цифровой консультант <strong>ПолиГид</strong>. Задайте вопрос по поступлению, учебному процессу, оплате обучения, стипендиям или общежитиям Московского Политеха.";
+
+function createChatBubbleElement(role, htmlBody, sources = [], rawCopyText = "") {
     const msgDiv = document.createElement("div");
     msgDiv.className = `msg ${role}`;
 
@@ -1115,11 +1543,15 @@ function createChatBubbleElement(role, htmlBody, sources = []) {
         `;
     }
 
-    msgDiv.innerHTML = `<div>${htmlBody}</div>${sourcesHtml}`;
+    const copyBtnHtml = role === "assistant" && rawCopyText
+        ? `<div class="msg-footer-row"><button class="msg-copy-btn" type="button" data-copy-text="${escapeHtml(rawCopyText)}">📋 Копировать ответ</button></div>`
+        : "";
+
+    msgDiv.innerHTML = `<div>${htmlBody}</div>${sourcesHtml}${copyBtnHtml}`;
     return msgDiv;
 }
 
-function appendChatMessage(role, htmlBody, sources = []) {
+function appendChatMessage(role, htmlBody, sources = [], rawCopyText = "") {
     const containers = [
         document.getElementById("chatMessages"),
         document.getElementById("floatingChatMessages"),
@@ -1127,13 +1559,25 @@ function appendChatMessage(role, htmlBody, sources = []) {
 
     const createdNodes = [];
     containers.forEach((box) => {
-        const node = createChatBubbleElement(role, htmlBody, sources);
+        const node = createChatBubbleElement(role, htmlBody, sources, rawCopyText);
         box.appendChild(node);
         box.scrollTop = box.scrollHeight;
         createdNodes.push(node);
     });
 
     return createdNodes;
+}
+
+function clearAssistantChat() {
+    [
+        document.getElementById("chatMessages"),
+        document.getElementById("floatingChatMessages"),
+    ]
+        .filter(Boolean)
+        .forEach((box) => {
+            box.innerHTML = "";
+        });
+    appendChatMessage("assistant", WELCOME_CHAT_HTML);
 }
 
 async function sendAssistantQuestion(questionText, sourceContext = "tab") {
@@ -1161,7 +1605,10 @@ async function sendAssistantQuestion(questionText, sourceContext = "tab") {
         floatSubmit.disabled = true;
     }
 
-    const loadingNodes = appendChatMessage("assistant", "Ищу информацию в базе знаний...");
+    const loadingNodes = appendChatMessage(
+        "assistant",
+        `<div class="typing-dots" aria-label="Идёт поиск ответа"><span></span><span></span><span></span></div> <span class="muted">Ищу информацию в базе знаний...</span>`
+    );
 
     try {
         const data = await fetchJson("/api/ask", {
@@ -1170,7 +1617,7 @@ async function sendAssistantQuestion(questionText, sourceContext = "tab") {
             body: JSON.stringify({ question, top_k: 3 }),
         });
         loadingNodes.forEach((node) => node.remove());
-        appendChatMessage("assistant", formatAssistantText(data.answer), data.sources || []);
+        appendChatMessage("assistant", formatAssistantText(data.answer), data.sources || [], String(data.answer || ""));
     } catch (err) {
         loadingNodes.forEach((node) => node.remove());
         appendChatMessage("assistant", `Не удалось получить ответ от сервера: ${escapeHtml(err.message)}`);
@@ -1260,13 +1707,14 @@ function initFloatingAiWidget() {
 
     function getViewportRect() {
         const vp = window.visualViewport;
-        if (vp && vp.scale > 1.02) {
+        if (vp) {
+            const pinchZoomed = vp.scale > 1.02;
             return {
-                left: vp.offsetLeft,
-                top: vp.offsetTop,
+                left: pinchZoomed ? vp.offsetLeft : 0,
+                top: pinchZoomed ? vp.offsetTop : 0,
                 width: vp.width,
                 height: vp.height,
-                pinchZoomed: true,
+                pinchZoomed,
             };
         }
         return {
@@ -1299,7 +1747,6 @@ function initFloatingAiWidget() {
     function repositionFloatingWidgetsForViewport() {
         const vp = getViewportRect();
 
-        // 1. Удерживаем и пропорционально двигаем плавающую кнопку при масштабировании/ресайзе
         if (!fab.classList.contains("hidden")) {
             const fabW = fab.offsetWidth || 130;
             const fabH = fab.offsetHeight || 44;
@@ -1323,27 +1770,28 @@ function initFloatingAiWidget() {
             }
         }
 
-        // 2. Удерживаем диалоговое окно в видимой области экрана при масштабировании
         if (!win.classList.contains("hidden") && !isMaximized) {
-            if (window.innerWidth <= 640 && !vp.pinchZoomed) {
-                win.style.left = "";
-                win.style.top = "";
-                win.style.right = "";
-                win.style.bottom = "";
-                win.style.width = "";
-                win.style.height = "";
-                return;
+            const minSafeW = Math.min(240, Math.max(180, vp.width - 16));
+            const minSafeH = Math.min(240, Math.max(180, vp.height - 16));
+            const maxSafeW = Math.max(minSafeW, vp.width - 16);
+            const maxSafeH = Math.max(minSafeH, vp.height - 16);
+
+            if (win.style.width && parseFloat(win.style.width) > maxSafeW) {
+                win.style.width = `${maxSafeW}px`;
+            }
+            if (win.style.height && parseFloat(win.style.height) > maxSafeH) {
+                win.style.height = `${maxSafeH}px`;
             }
 
-            if (win.style.width && parseFloat(win.style.width) > vp.width - 16) {
-                win.style.width = `${Math.max(260, vp.width - 16)}px`;
+            const rectBefore = win.getBoundingClientRect();
+            const curW = Math.min(maxSafeW, rectBefore.width || win.offsetWidth || 320);
+            const curH = Math.min(maxSafeH, rectBefore.height || win.offsetHeight || 420);
+            if (rectBefore.width > maxSafeW) {
+                win.style.width = `${curW}px`;
             }
-            if (win.style.height && parseFloat(win.style.height) > vp.height - 16) {
-                win.style.height = `${Math.max(260, vp.height - 16)}px`;
+            if (rectBefore.height > maxSafeH) {
+                win.style.height = `${curH}px`;
             }
-
-            const curW = win.offsetWidth || 420;
-            const curH = win.offsetHeight || 540;
 
             if (winRatio !== null) {
                 const availW = Math.max(0, vp.width - curW - 16);
@@ -1352,15 +1800,17 @@ function initFloatingAiWidget() {
                 win.style.right = "auto";
                 win.style.left = `${Math.round(vp.left + 8 + winRatio.x * availW)}px`;
                 win.style.top = `${Math.round(vp.top + 8 + winRatio.y * availH)}px`;
-            } else if (vp.pinchZoomed) {
+            } else if (vp.pinchZoomed || rectBefore.right > vp.left + vp.width - 8 || rectBefore.bottom > vp.top + vp.height - 8 || rectBefore.left < vp.left + 8 || rectBefore.top < vp.top + 8) {
+                const targetLeft = vp.pinchZoomed
+                    ? vp.left + vp.width - curW - 12
+                    : rectBefore.left;
+                const targetTop = vp.pinchZoomed
+                    ? vp.top + vp.height - curH - 12
+                    : rectBefore.top;
                 win.style.bottom = "auto";
                 win.style.right = "auto";
-                win.style.left = `${Math.max(vp.left + 8, Math.round(vp.left + vp.width - curW - 16))}px`;
-                win.style.top = `${Math.max(vp.top + 8, Math.round(vp.top + vp.height - curH - 76))}px`;
-            } else if (win.style.left && win.style.left !== "auto") {
-                const rect = win.getBoundingClientRect();
-                win.style.left = `${clampNum(rect.left, 8, Math.max(8, vp.width - curW - 8))}px`;
-                win.style.top = `${clampNum(rect.top, 8, Math.max(8, vp.height - curH - 8))}px`;
+                win.style.left = `${clampNum(targetLeft, vp.left + 8, Math.max(vp.left + 8, vp.left + vp.width - curW - 8))}px`;
+                win.style.top = `${clampNum(targetTop, vp.top + 8, Math.max(vp.top + 8, vp.top + vp.height - curH - 8))}px`;
             }
         }
     }
@@ -1417,7 +1867,6 @@ function initFloatingAiWidget() {
         }
     }
 
-    // Перетаскиваемая кнопка (мышь и сенсор)
     function startFabDrag(e) {
         if (e.type === "mousedown" && e.button !== 0) {
             return;
@@ -1511,14 +1960,13 @@ function initFloatingAiWidget() {
         });
     });
 
-    // Перетаскивание плавающего окна за заголовок (мышь и сенсор)
     if (header) {
         function startHeaderDrag(e) {
-            if (e.target.closest("button") || isMaximized || window.innerWidth <= 640) {
+            if (e.target.closest("button") || isMaximized) {
                 return;
             }
             const isTouch = e.type.startsWith("touch");
-            if (!isTouch) {
+            if (e.cancelable) {
                 e.preventDefault();
             }
             const startX = isTouch ? e.touches[0].clientX : e.clientX;
@@ -1555,15 +2003,13 @@ function initFloatingAiWidget() {
         }
 
         header.addEventListener("mousedown", startHeaderDrag);
-        header.addEventListener("touchstart", startHeaderDrag, { passive: true });
+        header.addEventListener("touchstart", startHeaderDrag, { passive: false });
     }
 
-    // Свободное растягивание окна со всех 4 сторон и 4 углов
     function startWindowResize(e, direction) {
-        if (window.innerWidth <= 640) {
-            return;
+        if (e.cancelable) {
+            e.preventDefault();
         }
-        e.preventDefault();
         e.stopPropagation();
         if (isMaximized) {
             toggleMaximize();
@@ -1573,12 +2019,13 @@ function initFloatingAiWidget() {
         const startX = isTouch ? e.touches[0].clientX : e.clientX;
         const startY = isTouch ? e.touches[0].clientY : e.clientY;
         const rect = win.getBoundingClientRect();
+        const vpInit = getViewportRect();
         const startW = rect.width;
         const startH = rect.height;
         const startLeft = rect.left;
         const startTop = rect.top;
-        const minW = 280;
-        const minH = 280;
+        const minW = Math.min(240, Math.max(180, vpInit.width - 24));
+        const minH = Math.min(240, Math.max(180, vpInit.height - 24));
 
         win.style.left = `${startLeft}px`;
         win.style.top = `${startTop}px`;
@@ -1637,6 +2084,137 @@ function initFloatingAiWidget() {
     });
 }
 
+/* [TEMP_LUDKA_START] Временная пасхалка «Лудка» */
+function openLudkaModal() {
+    const modal = document.getElementById("ludkaModal");
+    if (modal) {
+        modal.classList.remove("hidden");
+    }
+}
+
+function closeLudkaModal() {
+    const modal = document.getElementById("ludkaModal");
+    if (modal) {
+        modal.classList.add("hidden");
+    }
+}
+
+function initLudkaModal() {
+    const modal = document.getElementById("ludkaModal");
+    const closeBtn = document.getElementById("ludkaCloseBtn");
+    const spinBtn = document.getElementById("ludkaSpinBtn");
+    const reels = [
+        document.getElementById("ludkaReel1"),
+        document.getElementById("ludkaReel2"),
+        document.getElementById("ludkaReel3"),
+        document.getElementById("ludkaReel4"),
+        document.getElementById("ludkaReel5"),
+    ];
+    const banner = document.getElementById("ludkaResultBanner");
+    const spinsEl = document.getElementById("ludkaSpinsCount");
+
+    if (!modal || !spinBtn || reels.some((r) => !r) || !banner) {
+        return;
+    }
+
+    const symbolsPool = ["М", "М", "М", "🍒", "🍋", "🍇", "🔔", "⭐", "7️⃣"];
+    const winPhrases3M = [
+        "🎉 Вперёд, студент! Выпало «МММ» — стипендия сама себя не заработает! 🚀",
+        "🔥 Почти зачёт автоматом! Три «М» заряжают на закрытие всех лаб!",
+        "🏆 «МММ» в кармане! Вперёд, студент — на Большую Семёновскую без опозданий!",
+        "✨ Комбо из трёх «М»! Даже дедлайн по проектной деятельности отступил!",
+        "😎 Три «М» — верный знак: сегодня в буфете попадётся самая свежая сосиска в тесте!",
+        "⚡ Легендарный дроп «МММ»! Баллы БРС уже тянутся вверх!",
+    ];
+    let spinsCount = 0;
+    let isSpinning = false;
+
+    function pickRandomSymbol() {
+        return symbolsPool[Math.floor(Math.random() * symbolsPool.length)];
+    }
+
+    if (closeBtn) {
+        closeBtn.addEventListener("click", closeLudkaModal);
+    }
+
+    modal.addEventListener("click", (event) => {
+        if (event.target === modal) {
+            closeLudkaModal();
+        }
+    });
+
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !modal.classList.contains("hidden")) {
+            closeLudkaModal();
+        }
+    });
+
+    spinBtn.addEventListener("click", () => {
+        if (isSpinning) {
+            return;
+        }
+        isSpinning = true;
+        spinBtn.disabled = true;
+        spinsCount += 1;
+        if (spinsEl) {
+            spinsEl.textContent = `Попыток: ${spinsCount}`;
+        }
+
+        banner.className = "ludka-result-banner";
+        banner.textContent = "Барабаны крутятся...";
+        reels.forEach((r) => {
+            r.classList.remove("win");
+            r.classList.add("spinning");
+        });
+
+        const finalValues = reels.map(() => pickRandomSymbol());
+        const locked = reels.map(() => false);
+
+        const tickTimer = setInterval(() => {
+            reels.forEach((r, idx) => {
+                if (!locked[idx]) {
+                    r.textContent = pickRandomSymbol();
+                }
+            });
+        }, 65);
+
+        [220, 360, 500, 640, 780].forEach((delay, idx) => {
+            setTimeout(() => {
+                locked[idx] = true;
+                reels[idx].textContent = finalValues[idx];
+                reels[idx].classList.remove("spinning");
+
+                if (idx === reels.length - 1) {
+                    clearInterval(tickTimer);
+                    isSpinning = false;
+                    spinBtn.disabled = false;
+
+                    const mIndices = finalValues
+                        .map((val, i) => (val === "М" ? i : -1))
+                        .filter((i) => i !== -1);
+
+                    if (mIndices.length >= 3) {
+                        mIndices.forEach((i) => reels[i].classList.add("win"));
+                        banner.className = "ludka-result-banner win";
+                        if (mIndices.length === 5) {
+                            banner.textContent = "👑 М-М-М-М-М! АБСОЛЮТНЫЙ ДЖЕКПОТ ПОЛИТЕХА! Вперёд, студент! 🚀";
+                        } else if (mIndices.length === 4) {
+                            banner.textContent = "💎 ЧЕТЫРЕ «М»! Мегаудача студента Политеха! 🔥";
+                        } else {
+                            banner.textContent = winPhrases3M[Math.floor(Math.random() * winPhrases3M.length)];
+                        }
+                    } else if (mIndices.length === 2) {
+                        banner.textContent = `Выпало: ${finalValues.join(" · ")}. Две «М» уже есть — чуть-чуть до тройки!`;
+                    } else {
+                        banner.textContent = `Выпало: ${finalValues.join(" · ")}. Крути ещё — поймай три «М»!`;
+                    }
+                }
+            }, delay);
+        });
+    });
+}
+/* [TEMP_LUDKA_END] */
+
 /* ---------- Инициализация портала ---------- */
 
 async function initPortal() {
@@ -1645,9 +2223,19 @@ async function initPortal() {
     const themeBtn = document.getElementById("themeToggleBtn");
     if (themeBtn) {
         themeBtn.addEventListener("click", () => {
-            applyTheme(state.theme === "light" ? "dark" : "light");
+            applyTheme(state.theme === "retro" ? "modern" : "retro");
         });
     }
+
+    updateScheduleViewButtons();
+    document.querySelectorAll("[data-schedule-view]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const view = btn.dataset.scheduleView === "cards" ? "cards" : "table";
+            state.scheduleView = view;
+            storageSet(STORAGE_KEYS.scheduleView, view);
+            loadScheduleView();
+        });
+    });
 
     // Инициализация вкладок и переходов
     document.querySelectorAll(".tab-btn").forEach((btn) => {
@@ -1665,7 +2253,7 @@ async function initPortal() {
                 state.wikiQuery = faqQuery;
                 state.selectedFaqCategory = "ALL";
                 renderWikiEasterEgg();
-    renderFaqCategoryPills();
+                renderFaqCategoryPills();
                 renderFaqList();
                 renderContactsGrid();
             }
@@ -1684,11 +2272,27 @@ async function initPortal() {
     // Фильтры расписания
     const daySelect = document.getElementById("daySelect");
     daySelect.value = state.selectedDay;
+    renderScheduleDayPills();
     daySelect.addEventListener("change", () => {
         state.selectedDay = VALID_DAYS.has(daySelect.value) ? daySelect.value : "ALL";
         storageSet(STORAGE_KEYS.day, state.selectedDay);
         loadScheduleView();
     });
+
+    const scheduleDayPills = document.getElementById("scheduleDayPills");
+    if (scheduleDayPills) {
+        scheduleDayPills.addEventListener("click", (event) => {
+            const pill = event.target.closest("[data-day-pill]");
+            if (!pill) {
+                return;
+            }
+            const nextDay = pill.dataset.dayPill || "ALL";
+            state.selectedDay = VALID_DAYS.has(nextDay) ? nextDay : "ALL";
+            daySelect.value = state.selectedDay;
+            storageSet(STORAGE_KEYS.day, state.selectedDay);
+            loadScheduleView();
+        });
+    }
 
     const weekModeSelect = document.getElementById("weekModeSelect");
     if (weekModeSelect) {
@@ -1765,6 +2369,28 @@ async function initPortal() {
         }
     });
 
+    const toggleAllFaqBtn = document.getElementById("toggleAllFaqBtn");
+    if (toggleAllFaqBtn) {
+        toggleAllFaqBtn.addEventListener("click", () => {
+            const items = faqListEl.querySelectorAll("details.faq-item");
+            const shouldOpen = !Array.from(items).every((d) => d.open);
+            items.forEach((d) => {
+                d.open = shouldOpen;
+            });
+            syncToggleAllFaqButton();
+        });
+    }
+
+    faqListEl.addEventListener("toggle", syncToggleAllFaqButton, true);
+
+    // Копирование контактов и ответов ИИ
+    document.addEventListener("click", (event) => {
+        const copyBtn = event.target.closest("[data-copy-text]");
+        if (copyBtn) {
+            copyTextWithFeedback(copyBtn.dataset.copyText || "", copyBtn);
+        }
+    });
+
     // Глобальный поиск в шапке (без пересоздания input)
     const globalSearchInput = document.getElementById("globalSearchInput");
     const globalSearchWrap = document.getElementById("globalSearchWrap");
@@ -1788,16 +2414,48 @@ async function initPortal() {
                 if (q) {
                     event.preventDefault();
                     hideGlobalSearchDropdown();
+                    /* [TEMP_LUDKA_START] */
+                    if (q.toLowerCase().includes("лудка")) {
+                        openLudkaModal();
+                        return;
+                    }
+                    /* [TEMP_LUDKA_END] */
                     openFloatingAi(q);
                 }
             }
         });
 
         globalSearchResults.addEventListener("click", (event) => {
+            /* [TEMP_LUDKA_START] */
+            const ludkaTarget = event.target.closest("[data-secret-ludka]");
+            if (ludkaTarget) {
+                hideGlobalSearchDropdown();
+                openLudkaModal();
+                return;
+            }
+            /* [TEMP_LUDKA_END] */
             const secretTarget = event.target.closest("[data-secret-theme]");
             if (secretTarget) {
-                applyTheme(state.theme === "arzamas" ? "light" : "arzamas");
+                const targetSecret = secretTarget.dataset.secretTheme === "novosib" ? "novosib" : "arzamas";
+                applyTheme(state.theme === targetSecret ? "retro" : targetSecret);
                 renderGlobalSearchDropdown(globalSearchInput.value);
+                return;
+            }
+            const groupTarget = event.target.closest("[data-search-group]");
+            if (groupTarget) {
+                const grp = groupTarget.dataset.searchGroup || "";
+                if (grp && state.groups.includes(grp)) {
+                    state.selectedGroup = grp;
+                    storageSet(STORAGE_KEYS.group, grp);
+                    if (groupFilterInput) {
+                        groupFilterInput.value = "";
+                    }
+                    populateGroupSelect(state.groups);
+                    hideGlobalSearchDropdown();
+                    switchTab("schedule");
+                    loadScheduleView();
+                    renderHomeTodaySchedule();
+                }
                 return;
             }
             const faqTarget = event.target.closest("[data-search-faq]");
@@ -1843,11 +2501,23 @@ async function initPortal() {
 
     // Чат ИИ-консультанта и плавающий диалог
     initFloatingAiWidget();
+    /* [TEMP_LUDKA_START] */
+    initLudkaModal();
+    /* [TEMP_LUDKA_END] */
 
-    appendChatMessage(
-        "assistant",
-        "Здравствуйте! Я цифровой консультант <strong>ПолиГид</strong>. Задайте вопрос по поступлению, учебному процессу, оплате обучения, стипендиям или общежитиям Московского Политеха."
-    );
+    appendChatMessage("assistant", WELCOME_CHAT_HTML);
+
+    const clearTabChatBtn = document.getElementById("clearTabChatBtn");
+    if (clearTabChatBtn) {
+        clearTabChatBtn.addEventListener("click", clearAssistantChat);
+    }
+    const floatingAiClearBtn = document.getElementById("floatingAiClearBtn");
+    if (floatingAiClearBtn) {
+        floatingAiClearBtn.addEventListener("click", clearAssistantChat);
+    }
+
+    updateFooterClock();
+    setInterval(updateFooterClock, 15000);
 
     document.getElementById("chatForm").addEventListener("submit", (event) => {
         event.preventDefault();
@@ -1934,7 +2604,7 @@ async function initPortal() {
                 metricFaq.textContent = String(totalFaq);
             }
             renderWikiEasterEgg();
-    renderFaqCategoryPills();
+            renderFaqCategoryPills();
             renderFaqList();
         })
         .catch((err) => {
