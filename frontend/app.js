@@ -1559,10 +1559,24 @@ function createChatBubbleElement(role, htmlBody, sources = [], rawCopyText = "")
         const itemsHtml = sources
             .map((src) => {
                 const pageText = src.page ? `, стр. ${escapeHtml(src.page)}` : "";
+                const sourceLinks = Array.isArray(src.references)
+                    ? src.references
+                        .map((reference) => {
+                            const url = safeHttpUrl(reference.url);
+                            if (!url) return "";
+                            const label = escapeHtml(reference.title || "Открыть источник");
+                            return `<a class="msg-source-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+                        })
+                        .join("")
+                    : "";
+                const referencesHtml = sourceLinks
+                    ? `<div class="msg-source-links"><span>Ссылки в материале:</span> ${sourceLinks}</div>`
+                    : `<div class="msg-source-origin">Материал базы PolyGuide: ${escapeHtml(src.source)}</div>`;
                 return `
                     <div class="msg-source-item">
-                        <strong>${escapeHtml(src.source)}${pageText}</strong> (совпадение: ${escapeHtml(src.score)})
-                        <div>${escapeHtml(src.snippet)}...</div>
+                        <strong>${escapeHtml(src.title || src.source)}${pageText}</strong>
+                        <div>${escapeHtml(src.excerpt || src.snippet || "")}</div>
+                        ${referencesHtml}
                     </div>
                 `;
             })
@@ -1570,7 +1584,7 @@ function createChatBubbleElement(role, htmlBody, sources = [], rawCopyText = "")
 
         sourcesHtml = `
             <details class="msg-sources">
-                <summary>🔍 Первоисточники (${sources.length})</summary>
+                <summary>📚 Материалы и ссылки (${sources.length})</summary>
                 ${itemsHtml}
             </details>
         `;

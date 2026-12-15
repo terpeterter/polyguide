@@ -49,13 +49,23 @@ class AskRequest(BaseModel):
     top_k: int = Field(3, ge=1, le=10, description="Сколько фрагментов регламентов искать")
 
 
+class SourceReferenceSchema(BaseModel):
+    """Внешняя ссылка, указанная в блоке «Источник» документа."""
+
+    title: str
+    url: str
+
+
 class SourceSchema(BaseModel):
-    """Информация о найденном фрагменте регламента."""
+    """Информация о найденном фрагменте и его первоисточниках."""
 
     source: str
     page: Optional[int] = None
     score: float
     snippet: str
+    excerpt: str
+    title: str
+    references: List[SourceReferenceSchema] = Field(default_factory=list)
 
 
 class AskResponse(BaseModel):

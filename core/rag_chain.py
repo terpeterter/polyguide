@@ -10,13 +10,86 @@
 
 from dataclasses import dataclass
 import logging
+import re
 from typing import List, Optional
+from urllib.parse import urlparse
 
 from core import SearchResult
 from core.llm_client import LLMClient
 from core.retriever import BM25Retriever
 
 logger = logging.getLogger(__name__)
+
+_SOURCE_LINE_RE = re.compile(r"^\s*Источник:\s*(.*)$", re.IGNORECASE)
+_URL_RE = re.compile(r"https?://[^\s,;<>\"']+", re.IGNORECASE)
+_SECTION_HEADING_RE = re.compile(r"^[ \t]*#{2,6}[ \t]+(.+?)[ \t]*$", re.MULTILINE)
+_DOCUMENT_HEADING_RE = re.compile(r"^[ \t]*#[ \t]+(.+?)[ \t]*$", re.MULTILINE)
+
+
+@dataclass
+class RAGReference:
+    """Внешняя страница, указанная как источник в документе базы знаний."""
+
+    title: str
+    url: str
+
+
+def _extract_references(text: str) -> List[RAGReference]:
+    """Извлекает URL только из строк «Источник:», не из произвольного текста."""
+    references: List[RAGReference] = []
+    seen_urls = set()
+
+    for line in text.splitlines():
+        source_match = _SOURCE_LINE_RE.match(line)
+        if not source_match:
+            continue
+
+        source_line = source_match.group(1)
+        for url_match in _URL_RE.finditer(source_line):
+            url = url_match.group(0).rstrip(".,;:!?)]}")
+            parsed_url = urlparse(url)
+            if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+                continue
+            if url in seen_urls:
+                continue
+
+            title = source_line[:url_match.start()].rsplit(";", 1)[-1].strip(" ,.")
+            if not title:
+                title = parsed_url.netloc.removeprefix("www.")
+
+            references.append(RAGReference(title=title, url=url))
+            seen_urls.add(url)
+
+    return references
+
+
+def _source_title(text: str, filename: str) -> str:
+    """Берёт заголовок смыслового раздела, если он есть в Markdown-фрагменте."""
+    section_match = _SECTION_HEADING_RE.search(text)
+    if section_match:
+        return section_match.group(1).strip()
+
+    document_match = _DOCUMENT_HEADING_RE.search(text)
+    if document_match:
+        return document_match.group(1).strip()
+
+    return filename
+
+
+def _clean_snippet(text: str, limit: int = 220) -> str:
+    """Убирает из превью заголовки и служебные строки с атрибуцией."""
+    content_lines = []
+    for line in text.splitlines():
+        if _SOURCE_LINE_RE.match(line):
+            continue
+        cleaned_line = re.sub(r"^\s*#{1,6}\s+", "", line).strip()
+        if cleaned_line:
+            content_lines.append(cleaned_line)
+
+    content = " ".join(content_lines)
+    if len(content) > limit:
+        return content[:limit].rstrip() + "…"
+    return content
 
 
 @dataclass
@@ -27,6 +100,9 @@ class RAGSource:
     page: Optional[int]
     score: float
     snippet: str
+    excerpt: str
+    title: str
+    references: List[RAGReference]
 
 
 @dataclass
@@ -98,6 +174,9 @@ class RAGChain:
                 page=res.chunk.page,
                 score=round(res.score, 4),
                 snippet=res.chunk.text[:220],
+                excerpt=_clean_snippet(res.chunk.text),
+                title=_source_title(res.chunk.text, res.chunk.source),
+                references=_extract_references(res.chunk.text),
             )
             for res in search_results
         ]

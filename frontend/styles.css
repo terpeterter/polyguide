@@ -1913,6 +1913,20 @@ html[data-theme="modern"] .chat-box {
     padding: 6px 8px;
     background: var(--surface-soft);
     border-radius: var(--radius);
+    overflow-wrap: anywhere;
+}
+
+.msg-source-links,
+.msg-source-origin {
+    margin-top: 5px;
+}
+
+.msg-source-link {
+    display: inline-block;
+    margin-left: 5px;
+    color: var(--primary-accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
 }
 
 .msg-footer-row {
