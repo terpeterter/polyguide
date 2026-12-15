@@ -62,8 +62,9 @@
                             ▼
 ┌──────────────────────────────────────────────────────────┐
 │                 FastAPI Backend (main.py)                │
-│  /api/health · /api/ask · /api/groups · /api/schedule    │
-│  /api/faq · /api/contacts · StaticFiles (/)              │
+│  /api/health · /api/ask · /api/ask/stream · /api/groups  │
+│  /api/schedule · /api/faq · /api/contacts                │
+│  StaticFiles (/)                                         │
 └───┬──────────────────────┬───────────────────────┬───────┘
     │                      │                       │
     ▼                      ▼                       ▼
@@ -163,6 +164,7 @@ class LLMClient:
 # === core/rag_chain.py ===
 class RAGChain:
     def ask(self, query: str, top_k: int = 3) -> RAGResponse: ...
+    def stream(self, query: str, top_k: int = 3): ...  # SSE-события meta/delta/done
 ```
 
 ### 2. Контракты REST API (`main.py` для фронтенда)
@@ -171,10 +173,13 @@ class RAGChain:
 |---|---|---|
 | `GET /api/health` | — | Статус сервера, `chunks_loaded`, `schedule_online` |
 | `POST /api/ask` | `{"question": "...", "top_k": 3}` | Ответ ИИ (`answer`), список первоисточников (`sources`), `used_fallback` |
+| `POST /api/ask/stream` | `{"question": "...", "top_k": 3}` | SSE: найденные источники (`meta`), текстовые фрагменты (`delta`), завершение (`done`) |
 | `GET /api/groups` | — | Список групп (`groups`), `total`, `is_online` |
 | `GET /api/schedule` | `?group=241-321&day=...&session=0` | Список пар `lessons` на день (если `day` не задан — `days` на всю неделю) |
 | `GET /api/faq` | `?q=...` (опционально) | Категории и вопросы из `config/faq.json` |
 | `GET /api/contacts` | `?q=...` (опционально) | Список подразделений из `config/contacts.json` |
+
+Потоковый маршрут передаёт каждое событие как `data: <JSON>\n\n`. Событие `delta` содержит только текст ответа; внутреннее reasoning модели не отправляется.
 
 ---
 
@@ -214,7 +219,7 @@ class RAGChain:
 ### После завершения MVP — по необходимости
 - [ ] Собрать 30–50 обезличенных реальных вопросов студентов, если для исследования или защиты потребуются полевые данные. Текущий бенчмарк содержит 40 авторских типовых сценариев.
 - [ ] Отдельно оценить качество ответов GigaChat на согласованной выборке; офлайн-бенчмарк проверяет поиск и отказы, а не фактическую точность генерации.
-- [ ] Рассмотреть потоковую выдачу текста в ИИ-чате: API сейчас возвращает ответ целиком, потоковый вариант потребует серверного SSE и постепенного отображения фрагментов на фронтенде.
+- [x] Добавить потоковую выдачу ответа в ИИ-чате: `POST /api/ask/stream` отправляет источники и SSE-фрагменты GigaChat, фронтенд отображает текст по мере генерации. Обычный `POST /api/ask` оставлен для совместимости.
 
 ---
 

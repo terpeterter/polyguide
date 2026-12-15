@@ -8,10 +8,10 @@
 4. Вернуть единый структурированный ответ с первоисточниками для API и UI.
 """
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import logging
 import re
-from typing import List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 from urllib.parse import urlparse
 
 from core import SearchResult
@@ -140,6 +140,51 @@ class RAGChain:
                 used_fallback=True,
             )
 
+        search_results = self._find_search_results(cleaned_query, top_k)
+
+        context_chunks = [res.chunk for res in search_results]
+        answer = self.llm_client.generate_answer(cleaned_query, context_chunks)
+        sources = self._build_sources(search_results)
+
+        return RAGResponse(
+            answer=answer,
+            sources=sources,
+            used_fallback=len(context_chunks) == 0,
+        )
+
+    def stream(self, query: str, top_k: int = 3) -> Iterator[Dict[str, Any]]:
+        """Выдаёт метаданные поиска и текст ответа отдельными потоковыми событиями."""
+        cleaned_query = query.strip()
+        if not cleaned_query:
+            yield {"type": "meta", "sources": [], "used_fallback": True}
+            yield {
+                "type": "delta",
+                "text": "Пожалуйста, введите вопрос по документам или правилам Московского Политеха.",
+            }
+            yield {"type": "done"}
+            return
+
+        search_results = self._find_search_results(cleaned_query, top_k)
+        context_chunks = [res.chunk for res in search_results]
+        sources = self._build_sources(search_results)
+        yield {
+            "type": "meta",
+            "sources": [asdict(source) for source in sources],
+            "used_fallback": len(context_chunks) == 0,
+        }
+
+        stream_answer = getattr(self.llm_client, "stream_answer", None)
+        answer_parts = (
+            stream_answer(cleaned_query, context_chunks)
+            if callable(stream_answer)
+            else (self.llm_client.generate_answer(cleaned_query, context_chunks),)
+        )
+        for text in answer_parts:
+            if text:
+                yield {"type": "delta", "text": text}
+        yield {"type": "done"}
+
+    def _find_search_results(self, cleaned_query: str, top_k: int) -> List[SearchResult]:
         safe_top_k = max(1, min(top_k, 10))
         search_results = self._search_with_relevance_gate(cleaned_query, safe_top_k)
 
@@ -165,10 +210,11 @@ class RAGChain:
                     if retry_results:
                         search_results = retry_results
 
-        context_chunks = [res.chunk for res in search_results]
-        answer = self.llm_client.generate_answer(cleaned_query, context_chunks)
+        return search_results
 
-        sources = [
+    @staticmethod
+    def _build_sources(search_results: List[SearchResult]) -> List[RAGSource]:
+        return [
             RAGSource(
                 source=res.chunk.source,
                 page=res.chunk.page,
@@ -180,12 +226,6 @@ class RAGChain:
             )
             for res in search_results
         ]
-
-        return RAGResponse(
-            answer=answer,
-            sources=sources,
-            used_fallback=len(context_chunks) == 0,
-        )
 
     def _search_with_relevance_gate(self, query: str, top_k: int) -> List[SearchResult]:
         search_results = self.retriever.search(query, top_k=top_k)

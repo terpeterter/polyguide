@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from core.schedule_service import DAYS_ORDER, MOCK_SCHEDULE
@@ -65,6 +67,37 @@ def test_ask_with_sources(client):
     assert 1 <= len(data["sources"]) <= 3
     for source in data["sources"]:
         assert source["source"] and source["snippet"] and source["score"] > 0
+
+
+def test_ask_stream_emits_sources_and_text_fragments(client, monkeypatch):
+    rag_chain = client.app.state.rag_chain
+
+    def fake_stream_answer(query, context_chunks):
+        assert context_chunks
+        yield "Ответ "
+        yield "поступает частями."
+
+    monkeypatch.setattr(rag_chain.llm_client, "stream_answer", fake_stream_answer)
+    response = client.post(
+        "/api/ask/stream",
+        json={"question": "Как оформить академический отпуск?", "top_k": 3},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = [
+        json.loads(block.removeprefix("data: "))
+        for block in response.text.strip().split("\n\n")
+        if block.strip()
+    ]
+    assert events[0]["type"] == "meta"
+    assert events[0]["used_fallback"] is False
+    assert events[0]["sources"]
+    assert [event["text"] for event in events if event["type"] == "delta"] == [
+        "Ответ ",
+        "поступает частями.",
+    ]
+    assert events[-1]["type"] == "done"
 
 
 @pytest.mark.parametrize(

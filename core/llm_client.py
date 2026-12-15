@@ -3,7 +3,7 @@
 import logging
 import os
 from pathlib import Path
-from typing import List, Optional
+from typing import Iterator, List, Optional
 
 from dotenv import load_dotenv
 
@@ -139,6 +139,15 @@ class LLMClient:
         )
 
     @staticmethod
+    def _context_text(context_chunks: List[Chunk]) -> str:
+        return "\n\n---\n\n".join(
+            f"[Источник: {chunk.source}"
+            + (f", стр. {chunk.page}]" if chunk.page else "]")
+            + f"\n{chunk.text}"
+            for chunk in context_chunks
+        )
+
+    @staticmethod
     def _fallback_refusal(query: str) -> str:
         """Возвращает понятный отказ, когда генеративная модель недоступна."""
         normalized_query = " ".join(query.split())
@@ -194,12 +203,7 @@ class LLMClient:
             logger.warning("Неподдерживаемый LLM_PROVIDER: %s", self.provider)
             return f"Провайдер {self.provider} пока не поддерживается. Проверьте настройки LLM_PROVIDER."
 
-        context_text = "\n\n---\n\n".join(
-            f"[Источник: {chunk.source}"
-            + (f", стр. {chunk.page}]" if chunk.page else "]")
-            + f"\n{chunk.text}"
-            for chunk in context_chunks
-        )
+        context_text = self._context_text(context_chunks)
 
         try:
             from gigachat import GigaChat
@@ -221,3 +225,55 @@ class LLMClient:
                 "Не удалось связаться с сервисом ответов. Попробуйте ещё раз позже.\n\n"
                 f"Найдены документы: **{sources}**."
             )
+
+    def stream_answer(self, query: str, context_chunks: List[Chunk]) -> Iterator[str]:
+        """Возвращает только текстовые фрагменты ответа, без reasoning_content модели."""
+        if not context_chunks:
+            if not self.api_key or self.provider != "gigachat":
+                yield self._fallback_refusal(query)
+                return
+            from gigachat.models import Chat, Messages, MessagesRole
+
+            messages = [
+                Messages(role=MessagesRole.SYSTEM, content=REFUSAL_SYSTEM_PROMPT),
+                Messages(role=MessagesRole.USER, content=query),
+            ]
+        else:
+            if not self.api_key:
+                yield self._debug_answer(context_chunks)
+                return
+            if self.provider != "gigachat":
+                logger.warning("Неподдерживаемый LLM_PROVIDER: %s", self.provider)
+                yield f"Провайдер {self.provider} пока не поддерживается. Проверьте настройки LLM_PROVIDER."
+                return
+            messages = self.message_formation(self._context_text(context_chunks), query)
+
+        received_text = False
+        try:
+            from gigachat import GigaChat
+            from gigachat.models import Chat
+
+            with GigaChat(**self._client_config()) as client:
+                for chunk in client.stream(Chat(messages=messages)):
+                    if not chunk.choices:
+                        continue
+                    # Отдаём только пользовательский текст, не reasoning_content.
+                    text = chunk.choices[0].delta.content
+                    if isinstance(text, str) and text:
+                        received_text = True
+                        yield text
+
+            if not received_text:
+                raise ValueError("GigaChat вернул пустой потоковый ответ")
+        except Exception:
+            logger.exception("Не удалось получить потоковый ответ от GigaChat")
+            if received_text:
+                raise
+            if not context_chunks:
+                yield self._fallback_refusal(query)
+            else:
+                sources = self._source_names(context_chunks)
+                yield (
+                    "Не удалось связаться с сервисом ответов. Попробуйте ещё раз позже.\n\n"
+                    f"Найдены документы: **{sources}**."
+                )

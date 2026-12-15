@@ -10,11 +10,13 @@
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 import json
+import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -32,6 +34,7 @@ CONTACTS_PATH = BASE_DIR / "config" / "contacts.json"
 FRONTEND_DIR = BASE_DIR / "frontend"
 
 ALLOWED_DAYS = {day.lower(): day for day in [*DAYS_ORDER, "Воскресенье"]}
+logger = logging.getLogger(__name__)
 
 
 def _load_json(path: Path, default: Dict[str, Any]) -> Dict[str, Any]:
@@ -127,6 +130,31 @@ def ask_assistant(payload: AskRequest, request: Request) -> AskResponse:
         answer=result.answer,
         sources=[SourceSchema(**asdict(src)) for src in result.sources],
         used_fallback=result.used_fallback,
+    )
+
+
+@app.post("/api/ask/stream")
+def ask_assistant_stream(payload: AskRequest, request: Request) -> StreamingResponse:
+    """Потоковый вариант запроса: поиск, источники и фрагменты ответа через SSE."""
+    rag_chain: RAGChain = request.app.state.rag_chain
+
+    def event_stream():
+        try:
+            for event in rag_chain.stream(payload.question, top_k=payload.top_k):
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+        except Exception:
+            logger.exception("Не удалось завершить потоковый ответ")
+            error_event = {
+                "type": "error",
+                "message": "Не удалось получить ответ от сервера. Попробуйте ещё раз.",
+            }
+            yield f"data: {json.dumps(error_event, ensure_ascii=False)}\n\n"
+            yield 'data: {"type":"done"}\n\n'
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 

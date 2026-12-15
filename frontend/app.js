@@ -148,6 +148,13 @@ function formatAssistantText(text) {
         .replace(/(^|[^\*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
 }
 
+function stripInlineSourceFilename(text) {
+    return String(text || "")
+        .replace(/(?:^|\n)[^\n]*Источник:[^\n]*\.(?:md|pdf|txt)[^\n]*(?=\r?\n|$)/gi, "")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+}
+
 function safeHttpUrl(url) {
     if (typeof url !== "string") {
         return null;
@@ -1635,7 +1642,7 @@ function createChatBubbleElement(role, htmlBody, sources = [], rawCopyText = "")
         ? `<div class="msg-footer-row"><button class="msg-copy-btn" type="button" data-copy-text="${escapeHtml(rawCopyText)}">📋 Копировать ответ</button></div>`
         : "";
 
-    msgDiv.innerHTML = `<div>${htmlBody}</div>${sourcesHtml}${copyBtnHtml}`;
+    msgDiv.innerHTML = `<div class="msg-answer-body">${htmlBody}</div>${sourcesHtml}${copyBtnHtml}`;
     return msgDiv;
 }
 
@@ -1706,23 +1713,186 @@ async function sendAssistantQuestion(questionText, sourceContext = "tab") {
         `<div class="typing-dots" aria-label="Идёт поиск ответа"><span></span><span></span><span></span></div> <span class="muted">Ищу информацию в базе знаний...</span>`
     );
 
+    let answerNodes = [];
+    let answerText = "";
+    let displayedAnswerText = "";
+    let queuedAnswerText = "";
+    let isDrainingAnswerQueue = false;
+    let answerSources = [];
+    let streamError = "";
+
+    const ensureAnswerBubble = () => {
+        if (answerNodes.length === 0) {
+            loadingNodes.forEach((node) => node.remove());
+            answerNodes = appendChatMessage(
+                "assistant",
+                `<div class="typing-dots" aria-label="Формирую ответ"><span></span><span></span><span></span></div> <span class="muted">Формирую ответ...</span>`,
+                answerSources
+            );
+        }
+        return answerNodes;
+    };
+
+    const renderStreamedAnswer = () => {
+        ensureAnswerBubble().forEach((node) => {
+            const body = node.querySelector(".msg-answer-body");
+            if (body) {
+                body.innerHTML = formatAssistantText(displayedAnswerText);
+            }
+            const messageList = node.parentElement;
+            if (messageList) {
+                messageList.scrollTop = messageList.scrollHeight;
+            }
+        });
+    };
+
+    const drainAnswerQueue = async () => {
+        if (isDrainingAnswerQueue) {
+            return;
+        }
+        isDrainingAnswerQueue = true;
+        while (
+            queuedAnswerText &&
+            !streamError &&
+            requestGeneration === assistantChatGeneration
+        ) {
+            const nextPart = queuedAnswerText.slice(0, 5);
+            queuedAnswerText = queuedAnswerText.slice(nextPart.length);
+            displayedAnswerText += nextPart;
+            renderStreamedAnswer();
+            await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        isDrainingAnswerQueue = false;
+    };
+
+    const waitForAnswerQueue = async () => {
+        while (isDrainingAnswerQueue || queuedAnswerText) {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+    };
+
+    const finalizeStreamedAnswer = () => {
+        answerNodes.forEach((node) => {
+            const body = node.querySelector(".msg-answer-body");
+            if (body) {
+                body.innerHTML = formatAssistantText(answerText);
+            }
+            if (answerText && !node.querySelector(".msg-copy-btn")) {
+                const footer = document.createElement("div");
+                footer.className = "msg-footer-row";
+                const button = document.createElement("button");
+                button.className = "msg-copy-btn";
+                button.type = "button";
+                button.dataset.copyText = answerText;
+                button.textContent = "📋 Копировать ответ";
+                footer.appendChild(button);
+                node.appendChild(footer);
+            }
+        });
+    };
+
     try {
-        const data = await fetchJson("/api/ask", {
+        const response = await fetch("/api/ask/stream", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ question, top_k: 3 }),
         });
-        loadingNodes.forEach((node) => node.remove());
+
+        if (!response.ok) {
+            const errorText = await response.text();
+            let errorMessage = errorText;
+            try {
+                const errorData = JSON.parse(errorText);
+                errorMessage = errorData.detail || errorText;
+            } catch {
+                // Сервер мог вернуть обычный текст ошибки.
+            }
+            throw new Error(errorMessage || `HTTP ${response.status}`);
+        }
+        if (!response.body) {
+            throw new Error("Браузер не поддерживает потоковый ответ");
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+
+        const handleEventBlock = (block) => {
+            const dataLines = block
+                .split(/\r?\n/)
+                .filter((line) => line.startsWith("data:"))
+                .map((line) => line.slice(5).trimStart());
+            if (dataLines.length === 0) {
+                return;
+            }
+
+            const event = JSON.parse(dataLines.join("\n"));
+            if (requestGeneration !== assistantChatGeneration) {
+                return;
+            }
+            if (event.type === "meta") {
+                loadingNodes.forEach((node) => node.remove());
+                answerSources = Array.isArray(event.sources) ? event.sources : [];
+                ensureAnswerBubble();
+            } else if (event.type === "delta") {
+                const text = String(event.text || "");
+                answerText += text;
+                queuedAnswerText += text;
+                void drainAnswerQueue();
+            } else if (event.type === "error") {
+                streamError = String(event.message || "Не удалось получить ответ от сервера.");
+                answerText = streamError;
+                displayedAnswerText = streamError;
+                queuedAnswerText = "";
+                renderStreamedAnswer();
+            }
+        };
+
+        let finished = false;
+        while (!finished) {
+            const { value, done } = await reader.read();
+            buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+            let separatorIndex;
+            while ((separatorIndex = buffer.search(/\r?\n\r?\n/)) !== -1) {
+                const block = buffer.slice(0, separatorIndex);
+                const separator = buffer.match(/\r?\n\r?\n/)[0];
+                buffer = buffer.slice(separatorIndex + separator.length);
+                handleEventBlock(block);
+            }
+            finished = done;
+        }
+        if (buffer.trim()) {
+            handleEventBlock(buffer);
+        }
         if (requestGeneration !== assistantChatGeneration) {
             return;
         }
-        appendChatMessage("assistant", formatAssistantText(data.answer), data.sources || [], String(data.answer || ""));
+        await waitForAnswerQueue();
+        if (!answerText) {
+            answerText = streamError || "Ответ не получен. Попробуйте задать вопрос ещё раз.";
+        }
+        answerText = stripInlineSourceFilename(answerText);
+        displayedAnswerText = answerText;
+        if (answerNodes.length === 0) {
+            loadingNodes.forEach((node) => node.remove());
+            answerNodes = appendChatMessage("assistant", formatAssistantText(answerText), answerSources, answerText);
+        } else {
+            finalizeStreamedAnswer();
+        }
     } catch (err) {
         loadingNodes.forEach((node) => node.remove());
         if (requestGeneration !== assistantChatGeneration) {
             return;
         }
-        appendChatMessage("assistant", `Не удалось получить ответ от сервера: ${escapeHtml(err.message)}`);
+        const errorMessage = `Не удалось получить ответ от сервера: ${err.message}`;
+        if (answerNodes.length > 0) {
+            answerText = errorMessage;
+            displayedAnswerText = errorMessage;
+            queuedAnswerText = "";
+            finalizeStreamedAnswer();
+        } else {
+            appendChatMessage("assistant", escapeHtml(errorMessage));
+        }
     } finally {
         if (requestGeneration === assistantChatGeneration) {
             if (tabSubmit) {
