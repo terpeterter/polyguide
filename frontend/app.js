@@ -377,7 +377,39 @@ function isLessonActiveNow(lesson, dayName, forceCurrentWeek = false) {
         return false;
     }
     const nowMin = now.getHours() * 60 + now.getMinutes();
-    return nowMin >= startMin && nowMin <= endMin;
+    return nowMin >= startMin && nowMin < endMin;
+}
+
+function refreshLiveLessonIndicators() {
+    document.querySelectorAll("[data-live-day][data-live-start][data-live-end]").forEach((element) => {
+        const active = isLessonActiveNow(
+            {
+                time_start: element.dataset.liveStart,
+                time_end: element.dataset.liveEnd,
+            },
+            element.dataset.liveDay,
+            element.dataset.liveForceWeek === "true"
+        );
+        element.classList.toggle("lesson-active-now", active);
+
+        const existingTag = element.querySelector(".live-pair-tag");
+        if (active && !existingTag) {
+            const label = element.querySelector(".lesson-top strong") || element.querySelector(".table-time-cell strong");
+            if (label) {
+                const tag = document.createElement("span");
+                tag.className = "live-pair-tag";
+                tag.textContent = "LIVE";
+                if (element.classList.contains("lesson-card")) {
+                    label.appendChild(document.createTextNode(" "));
+                    label.appendChild(tag);
+                } else {
+                    label.parentNode.insertBefore(tag, label.nextSibling);
+                }
+            }
+        } else if (!active && existingTag) {
+            existingTag.remove();
+        }
+    });
 }
 
 function updateFooterClock() {
@@ -596,7 +628,7 @@ function renderLessonCard(lesson, dayName = "", forceCurrentWeek = false) {
     const liveTag = isActive ? `<span class="live-pair-tag">LIVE</span>` : "";
 
     return `
-        <article class="lesson-card type-${typeKey}${isActive ? " lesson-active-now" : ""}">
+        <article class="lesson-card type-${typeKey}${isActive ? " lesson-active-now" : ""}" data-live-day="${escapeHtml(dayName)}" data-live-start="${escapeHtml(lesson.time_start)}" data-live-end="${escapeHtml(lesson.time_end)}" data-live-force-week="${forceCurrentWeek}">
             <div class="lesson-top">
                 <strong>Пара ${escapeHtml(lesson.number)} · ${escapeHtml(lesson.time_start)} — ${escapeHtml(lesson.time_end)}${liveTag}</strong>
                 <span class="lesson-badge ${badgeClass}">${escapeHtml(lesson.lesson_type)}</span>
@@ -633,7 +665,7 @@ function renderScheduleTable(lessons, dayName = "") {
             const liveTag = isActive ? `<span class="live-pair-tag">LIVE</span>` : "";
 
             return `
-                <tr class="row-${typeKey}${isActive ? " lesson-active-now" : ""}">
+                <tr class="row-${typeKey}${isActive ? " lesson-active-now" : ""}" data-live-day="${escapeHtml(dayName)}" data-live-start="${escapeHtml(lesson.time_start)}" data-live-end="${escapeHtml(lesson.time_end)}">
                     <td class="table-time-cell">
                         <strong>Пара ${escapeHtml(lesson.number)}</strong>${liveTag}<br>
                         <span>${escapeHtml(lesson.time_start)}–${escapeHtml(lesson.time_end)}</span>
@@ -1516,6 +1548,7 @@ function hideGlobalSearchDropdown() {
 /* ---------- Чат ИИ-консультанта и плавающий виджет ---------- */
 
 const WELCOME_CHAT_HTML = "Здравствуйте! Я цифровой консультант <strong>ПолиГид</strong>. Задайте вопрос по поступлению, учебному процессу, оплате обучения, стипендиям или общежитиям Московского Политеха.";
+let assistantChatGeneration = 0;
 
 function createChatBubbleElement(role, htmlBody, sources = [], rawCopyText = "") {
     const msgDiv = document.createElement("div");
@@ -1569,6 +1602,7 @@ function appendChatMessage(role, htmlBody, sources = [], rawCopyText = "") {
 }
 
 function clearAssistantChat() {
+    assistantChatGeneration += 1;
     [
         document.getElementById("chatMessages"),
         document.getElementById("floatingChatMessages"),
@@ -1577,6 +1611,12 @@ function clearAssistantChat() {
         .forEach((box) => {
             box.innerHTML = "";
         });
+    ["chatSubmitBtn", "floatingChatSubmitBtn"].forEach((id) => {
+        const button = document.getElementById(id);
+        if (button) {
+            button.disabled = false;
+        }
+    });
     appendChatMessage("assistant", WELCOME_CHAT_HTML);
 }
 
@@ -1585,6 +1625,7 @@ async function sendAssistantQuestion(questionText, sourceContext = "tab") {
     if (!question) {
         return;
     }
+    const requestGeneration = assistantChatGeneration;
 
     const tabInput = document.getElementById("chatInput");
     const tabSubmit = document.getElementById("chatSubmitBtn");
@@ -1617,21 +1658,29 @@ async function sendAssistantQuestion(questionText, sourceContext = "tab") {
             body: JSON.stringify({ question, top_k: 3 }),
         });
         loadingNodes.forEach((node) => node.remove());
+        if (requestGeneration !== assistantChatGeneration) {
+            return;
+        }
         appendChatMessage("assistant", formatAssistantText(data.answer), data.sources || [], String(data.answer || ""));
     } catch (err) {
         loadingNodes.forEach((node) => node.remove());
+        if (requestGeneration !== assistantChatGeneration) {
+            return;
+        }
         appendChatMessage("assistant", `Не удалось получить ответ от сервера: ${escapeHtml(err.message)}`);
     } finally {
-        if (tabSubmit) {
-            tabSubmit.disabled = false;
-        }
-        if (floatSubmit) {
-            floatSubmit.disabled = false;
-        }
-        if (sourceContext === "floating" && floatInput) {
-            floatInput.focus();
-        } else if (tabInput) {
-            tabInput.focus();
+        if (requestGeneration === assistantChatGeneration) {
+            if (tabSubmit) {
+                tabSubmit.disabled = false;
+            }
+            if (floatSubmit) {
+                floatSubmit.disabled = false;
+            }
+            if (sourceContext === "floating" && floatInput) {
+                floatInput.focus();
+            } else if (tabInput) {
+                tabInput.focus();
+            }
         }
     }
 }
@@ -2517,7 +2566,10 @@ async function initPortal() {
     }
 
     updateFooterClock();
-    setInterval(updateFooterClock, 15000);
+    setInterval(() => {
+        updateFooterClock();
+        refreshLiveLessonIndicators();
+    }, 15000);
 
     document.getElementById("chatForm").addEventListener("submit", (event) => {
         event.preventDefault();
