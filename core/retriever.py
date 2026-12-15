@@ -20,9 +20,23 @@ QUERY_STOPWORDS = frozenset(
         "него до вас опять уж вам ведь там потом себя ничего ей они тут где есть надо для мы тебя "
         "их чем была сам чтоб без будто чего раз тоже себе под будет тогда кто этот того потому "
         "этого какой совсем ним здесь один почти мой тем чтобы сейчас были куда зачем почему "
-        "пользоваться университет университетский найти связаться стоить прямо приготовить выиграть помоги выбрать"
+        "пользоваться университет университетский найти связаться стоить курс прямо приготовить выиграть помоги выбрать"
     ).split()
 )
+
+# Разговорные формы приводим к словам, которые используются в базе знаний.
+QUERY_SYNONYMS = {
+    "чо": "что",
+    "че": "что",
+    "общага": "общежитие",
+    "общаге": "общежитие",
+    "общаги": "общежитие",
+    "общагу": "общежитие",
+    "общагой": "общежитие",
+    "общагам": "общежитие",
+    "общагами": "общежитие",
+    "общагах": "общежитие",
+}
 MIN_FUZZY_TOKEN_LENGTH = 5
 MAX_FUZZY_TOKEN_LENGTH = 32
 
@@ -186,6 +200,14 @@ class BM25Retriever:
         exact_anchors = 0
 
         for index, word in enumerate(words):
+            synonym = QUERY_SYNONYMS.get(word)
+            if synonym is not None:
+                token = self._stem_word(synonym)
+                word_tokens.append(token)
+                if token in self.document_frequency and token not in self.query_stopwords:
+                    exact_anchors += 1
+                continue
+
             token = self._stem_word(word)
             word_tokens.append(token)
             if not re.fullmatch(r"[а-я]+", word) or token in self.query_stopwords:
@@ -258,7 +280,11 @@ class BM25Retriever:
         if self.bm25 is None:
             return []
 
-        tokenized_query = self._query_tokens(query)
+        tokenized_query = [
+            token
+            for token in self._query_tokens(query)
+            if token not in self.query_stopwords
+        ]
         if not tokenized_query:
             return []
 

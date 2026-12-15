@@ -24,6 +24,11 @@ DEFAULT_SYSTEM_PROMPT = """Ты — официальный ИИ-ассистен
 3. Если точного ответа в контексте нет, прямо сообщи об этом и посоветуй обратиться в Студенческий офис, деканат или профком.
 """
 
+QUERY_REWRITE_PROMPT = """Ты подготавливаешь вопрос студента для поиска по базе знаний Московского Политеха.
+Сохрани исходный смысл. Исправь опечатки, разговорные слова и сокращения, при необходимости замени их официальными терминами.
+Не отвечай на вопрос, не добавляй новые детали или предположения.
+Верни только одну короткую поисковую фразу без кавычек и пояснений."""
+
 # Сохраняем импортируемое имя для совместимости с остальным проектом.
 SYSTEM_PROMPT = os.getenv("SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT).strip() or DEFAULT_SYSTEM_PROMPT
 
@@ -78,6 +83,44 @@ class LLMClient:
     def _source_names(context_chunks: List[Chunk]) -> str:
         return ", ".join(dict.fromkeys(chunk.source for chunk in context_chunks))
 
+    def _client_config(self) -> dict:
+        client_config = {
+            "credentials": self.api_key,
+            "model": self.model,
+            "base_url": self.base_url,
+            "scope": os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
+        }
+        if self.ca_bundle_file:
+            client_config["ca_bundle_file"] = self.ca_bundle_file
+        return client_config
+
+    def rewrite_query(self, query: str) -> str:
+        """Один раз нормализует вопрос перед повторным поиском, если доступен GigaChat."""
+        if not self.api_key or self.provider != "gigachat":
+            return query
+
+        try:
+            from gigachat import GigaChat
+            from gigachat.models import Chat, Messages, MessagesRole
+
+            messages = [
+                Messages(role=MessagesRole.SYSTEM, content=QUERY_REWRITE_PROMPT),
+                Messages(role=MessagesRole.USER, content=query),
+            ]
+            with GigaChat(**self._client_config()) as client:
+                response = client.chat(Chat(messages=messages))
+
+            rewritten = response.choices[0].message.content
+            if not isinstance(rewritten, str):
+                return query
+            rewritten = " ".join(rewritten.strip().strip("\"'` ").split())
+            if not rewritten or len(rewritten) > 300:
+                return query
+            return rewritten
+        except Exception:
+            logger.exception("Не удалось переформулировать запрос с помощью GigaChat")
+            return query
+
     def _debug_answer(self, context_chunks: List[Chunk]) -> str:
         sources = self._source_names(context_chunks)
         return (
@@ -114,17 +157,8 @@ class LLMClient:
             from gigachat.models import Chat
 
             # Не передаём system_prompt в конструктор SDK: он входит в messages.
-            client_config = {
-                "credentials": self.api_key,
-                "model": self.model,
-                "base_url": self.base_url,
-                "scope": os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
-            }
-            if self.ca_bundle_file:
-                client_config["ca_bundle_file"] = self.ca_bundle_file
-
             messages = self.message_formation(context_text, query)
-            with GigaChat(**client_config) as client:
+            with GigaChat(**self._client_config()) as client:
                 response = client.chat(Chat(messages=messages))
 
             answer = response.choices[0].message.content

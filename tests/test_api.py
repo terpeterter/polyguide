@@ -72,6 +72,8 @@ def test_ask_with_sources(client):
     [
         ("По каким причнам стуент может взять академ?", "akademicheskiy_otpusk.md"),
         ("Какой адрес у личного кабиета студнта?", "lichnyi_kabinet_i_it_servisy.md"),
+        ("чо по общаге", "obshchezhitiya.md"),
+        ("че по общага", "obshchezhitiya.md"),
     ],
 )
 def test_ask_recovers_sources_with_typoed_terms(client, question, expected_source):

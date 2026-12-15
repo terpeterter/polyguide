@@ -20,6 +20,14 @@ def retriever():
 
 
 class StubLLMClient:
+    def __init__(self, rewritten_query=None):
+        self.rewritten_query = rewritten_query
+        self.rewrite_calls = 0
+
+    def rewrite_query(self, query):
+        self.rewrite_calls += 1
+        return self.rewritten_query or query
+
     def generate_answer(self, query, context_chunks):
         return "Найден ответ." if context_chunks else "Контекст не найден."
 
@@ -49,6 +57,28 @@ def test_typo_recovery_passes_the_rag_relevance_gate(retriever):
 
     assert response.used_fallback is False
     assert response.sources[0].source == "stipendii.md"
+
+
+def test_rag_rewrites_once_only_after_initial_search_fails(retriever):
+    llm = StubLLMClient(rewritten_query="стипендия студенту")
+    chain = RAGChain(retriever, llm)
+
+    response = chain.ask("что такое стипка")
+
+    assert response.used_fallback is False
+    assert response.sources[0].source == "stipendii.md"
+    assert llm.rewrite_calls == 1
+
+
+@pytest.mark.parametrize("question", ["чо по общаге", "че по общага"])
+def test_search_maps_colloquial_dormitory_terms(retriever, question):
+    llm = StubLLMClient()
+    chain = RAGChain(retriever, llm)
+    response = chain.ask(question)
+
+    assert response.used_fallback is False
+    assert response.sources[0].source == "dorm.md"
+    assert llm.rewrite_calls == 0
 
 
 def test_search_does_not_fuzzily_match_an_unrelated_query(retriever):
