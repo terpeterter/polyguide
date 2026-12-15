@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 from core import Chunk
+from core.rag_chain import RAGChain
 from core.retriever import BM25Retriever
 
 
@@ -18,6 +19,11 @@ def retriever():
     return BM25Retriever(chunks)
 
 
+class StubLLMClient:
+    def generate_answer(self, query, context_chunks):
+        return "Найден ответ." if context_chunks else "Контекст не найден."
+
+
 def test_yo_and_e_are_equivalent(retriever):
     assert retriever.search("приемная")[0].chunk.source == "contacts.md"
     assert retriever.search("приёмная")[0].chunk.source == "contacts.md"
@@ -26,6 +32,27 @@ def test_yo_and_e_are_equivalent(retriever):
 def test_russian_inflections_match(retriever):
     assert retriever.search("стипендию")[0].chunk.source == "stipendii.md"
     assert retriever.search("стипендия")[0].chunk.source == "stipendii.md"
+
+
+@pytest.mark.parametrize("student_typo", ["стуенту", "студнету"])
+def test_search_corrects_a_typo_using_an_exact_query_anchor(retriever, student_typo):
+    query = f"{student_typo} стипендию"
+    results = retriever.search(query)
+
+    assert results[0].chunk.source == "stipendii.md"
+    assert retriever.query_term_coverage(query, results[0].chunk) > 0.9
+
+
+def test_typo_recovery_passes_the_rag_relevance_gate(retriever):
+    chain = RAGChain(retriever, StubLLMClient())
+    response = chain.ask("стуенту стипендию")
+
+    assert response.used_fallback is False
+    assert response.sources[0].source == "stipendii.md"
+
+
+def test_search_does_not_fuzzily_match_an_unrelated_query(retriever):
+    assert retriever.search("погода в тольятти") == []
 
 
 def test_query_without_words_returns_no_results(retriever):

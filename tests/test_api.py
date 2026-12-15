@@ -67,6 +67,22 @@ def test_ask_with_sources(client):
         assert source["source"] and source["snippet"] and source["score"] > 0
 
 
+@pytest.mark.parametrize(
+    "question,expected_source",
+    [
+        ("По каким причнам стуент может взять академ?", "akademicheskiy_otpusk.md"),
+        ("Какой адрес у личного кабиета студнта?", "lichnyi_kabinet_i_it_servisy.md"),
+    ],
+)
+def test_ask_recovers_sources_with_typoed_terms(client, question, expected_source):
+    response = client.post("/api/ask", json={"question": question, "top_k": 3})
+    assert response.status_code == 200
+    data = response.json()
+
+    assert data["used_fallback"] is False
+    assert expected_source in {source["source"] for source in data["sources"]}
+
+
 @pytest.mark.parametrize("question", ["   ", "zxqv987654", "!!!"])
 def test_ask_without_context(client, question):
     response = client.post("/api/ask", json={"question": question})
