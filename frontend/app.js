@@ -1550,33 +1550,74 @@ function hideGlobalSearchDropdown() {
 const WELCOME_CHAT_HTML = "Здравствуйте! Я цифровой консультант <strong>ПолиГид</strong>. Задайте вопрос по поступлению, учебному процессу, оплате обучения, стипендиям или общежитиям Московского Политеха.";
 let assistantChatGeneration = 0;
 
+function groupChatSources(sources) {
+    const groups = new Map();
+    (Array.isArray(sources) ? sources : []).forEach((source) => {
+        const excerpt = String(source.excerpt || source.snippet || "").trim();
+        const references = Array.isArray(source.references)
+            ? source.references
+                .map((reference) => ({
+                    title: String(reference.title || "").trim(),
+                    url: safeHttpUrl(reference.url),
+                }))
+                .filter((reference) => reference.url)
+            : [];
+
+        const entries = references.length > 0
+            ? references.map((reference) => ({
+                key: `url:${reference.url}`,
+                title: reference.title || "Открыть первоисточник",
+                url: reference.url,
+            }))
+            : [{
+                key: `material:${source.source || source.title || "unknown"}`,
+                title: "Материал базы PolyGuide",
+                url: "",
+            }];
+
+        entries.forEach((entry) => {
+            if (!groups.has(entry.key)) {
+                groups.set(entry.key, { ...entry, excerpts: [] });
+            }
+            const group = groups.get(entry.key);
+            const contextTitle = `${String(source.title || source.source || "").trim()}${source.page ? `, стр. ${source.page}` : ""}`;
+            if (excerpt && !group.excerpts.some((item) => item.text === excerpt && item.title === contextTitle)) {
+                group.excerpts.push({ title: contextTitle, text: excerpt });
+            }
+        });
+    });
+    return Array.from(groups.values());
+}
+
 function createChatBubbleElement(role, htmlBody, sources = [], rawCopyText = "") {
     const msgDiv = document.createElement("div");
     msgDiv.className = `msg ${role}`;
 
     let sourcesHtml = "";
     if (Array.isArray(sources) && sources.length > 0) {
-        const itemsHtml = sources
-            .map((src) => {
-                const pageText = src.page ? `, стр. ${escapeHtml(src.page)}` : "";
-                const sourceLinks = Array.isArray(src.references)
-                    ? src.references
-                        .map((reference) => {
-                            const url = safeHttpUrl(reference.url);
-                            if (!url) return "";
-                            const label = escapeHtml(reference.title || "Открыть источник");
-                            return `<a class="msg-source-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
-                        })
-                        .join("")
-                    : "";
-                const referencesHtml = sourceLinks
-                    ? `<div class="msg-source-links"><span>Ссылки в материале:</span> ${sourceLinks}</div>`
-                    : `<div class="msg-source-origin">Материал базы PolyGuide: ${escapeHtml(src.source)}</div>`;
+        const groupedSources = groupChatSources(sources);
+        const itemsHtml = groupedSources
+            .map((group) => {
+                const titleHtml = group.url
+                    ? `<a class="msg-source-link" href="${escapeHtml(group.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(group.title)}</a>`
+                    : `<strong>${escapeHtml(group.title)}</strong>`;
+                const excerptsHtml = group.excerpts
+                    .slice(0, 2)
+                    .map((item) => `
+                        <div class="msg-source-excerpt">
+                            ${item.title ? `<strong>Раздел: ${escapeHtml(item.title)}</strong>` : ""}
+                            <div>${escapeHtml(item.text)}</div>
+                        </div>
+                    `)
+                    .join("");
+                const sourceNote = group.url
+                    ? ""
+                    : `<div class="msg-source-origin">Внутренний материал базы знаний</div>`;
                 return `
                     <div class="msg-source-item">
-                        <strong>${escapeHtml(src.title || src.source)}${pageText}</strong>
-                        <div>${escapeHtml(src.excerpt || src.snippet || "")}</div>
-                        ${referencesHtml}
+                        ${titleHtml}
+                        ${sourceNote}
+                        ${excerptsHtml}
                     </div>
                 `;
             })
@@ -1584,7 +1625,7 @@ function createChatBubbleElement(role, htmlBody, sources = [], rawCopyText = "")
 
         sourcesHtml = `
             <details class="msg-sources">
-                <summary>📚 Материалы и ссылки (${sources.length})</summary>
+                <summary>📚 Основания ответа (${groupedSources.length})</summary>
                 ${itemsHtml}
             </details>
         `;
