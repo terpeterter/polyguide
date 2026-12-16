@@ -8,8 +8,12 @@
 4. Локальный кэш и оффлайн-fallback (MOCK_SCHEDULE) для надежной работы без сети.
 """
 
+import http.cookiejar
 import json
 import re
+import threading
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -149,6 +153,8 @@ class ScheduleService:
         self._cache: Dict[str, Dict[str, List[Lesson]]] = {}
         self._groups_cache: Optional[List[str]] = None
         self._is_online: bool = bool(use_api)
+        self._diagnostic_lock = threading.Lock()
+        self._diagnostic_retry_after = 0.0
 
     @property
     def is_online(self) -> bool:
@@ -188,6 +194,132 @@ class ScheduleService:
         # Fallback при недоступности сети
         self._groups_cache = list(MOCK_SCHEDULE.keys()) + [g for g in DEFAULT_POPULAR_GROUPS if g not in MOCK_SCHEDULE]
         return self._groups_cache
+
+    @staticmethod
+    def _probe_http_request(open_request, request, timeout: int) -> Dict[str, object]:
+        """Выполняет диагностический HTTP-запрос без возврата тела ответа клиенту."""
+        started = time.perf_counter()
+        try:
+            with open_request(request, timeout=timeout) as response:
+                body = response.read(1_000_000)
+                result: Dict[str, object] = {
+                    "ok": 200 <= response.status < 300,
+                    "status_code": response.status,
+                    "elapsed_ms": round((time.perf_counter() - started) * 1000),
+                    "content_type": response.headers.get("Content-Type"),
+                    "response_bytes": len(body),
+                }
+                try:
+                    payload = json.loads(body.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    html = body.decode("utf-8", errors="ignore")
+                    group_match = re.search(
+                        r"var globalListGroups\s*=\s*(\{.*?\})\.groups;",
+                        html,
+                        re.DOTALL,
+                    )
+                    result["group_list_parser_match"] = group_match is not None
+                    if group_match:
+                        try:
+                            group_data = json.loads(group_match.group(1))
+                            if not isinstance(group_data, dict):
+                                return result
+                            groups = group_data.get("groups", {})
+                            if isinstance(groups, dict):
+                                result["group_list_count"] = len(groups)
+                        except json.JSONDecodeError:
+                            result["group_list_json_valid"] = False
+                    return result
+                if isinstance(payload, dict):
+                    if "status" in payload:
+                        result["api_status"] = payload["status"]
+                    grid = payload.get("grid")
+                    if isinstance(grid, dict):
+                        result["grid_days"] = len(grid)
+                    groups = payload.get("groups")
+                    if isinstance(groups, dict):
+                        result["group_count"] = len(groups)
+                return result
+        except urllib.error.HTTPError as error:
+            return {
+                "ok": False,
+                "status_code": error.code,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000),
+                "content_type": error.headers.get("Content-Type") if error.headers else None,
+                "error_type": type(error).__name__,
+                "error": str(error.reason),
+            }
+        except Exception as error:
+            return {
+                "ok": False,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000),
+                "error_type": type(error).__name__,
+                "error": str(error),
+            }
+
+    def diagnose_upstream(self, group: str = "261-921", timeout: int = 12) -> Dict[str, object]:
+        """Сравнивает запрос к сетке расписания напрямую и с cookies главной страницы."""
+        now = time.monotonic()
+        with self._diagnostic_lock:
+            if now < self._diagnostic_retry_after:
+                return {
+                    "ok": False,
+                    "rate_limited": True,
+                    "retry_after_seconds": round(self._diagnostic_retry_after - now),
+                }
+            self._diagnostic_retry_after = now + 60
+
+        query = urllib.parse.urlencode({"group": group, "session": 0})
+        api_request = urllib.request.Request(
+            f"{self.api_url}?{query}",
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "Referer": "https://rasp.dmami.ru/",
+                "X-Requested-With": "XMLHttpRequest",
+            },
+        )
+
+        direct_request = self._probe_http_request(urllib.request.urlopen, api_request, timeout)
+
+        cookie_jar = http.cookiejar.CookieJar()
+        session_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookie_jar))
+        browser_user_agent = (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/131.0.0.0 Safari/537.36"
+        )
+        homepage_request = urllib.request.Request(
+            "https://rasp.dmami.ru/",
+            headers={
+                "User-Agent": browser_user_agent,
+            },
+        )
+        homepage_result = self._probe_http_request(session_opener.open, homepage_request, timeout)
+        browser_like_request = urllib.request.Request(
+            f"{self.api_url}?{query}",
+            headers={
+                "User-Agent": browser_user_agent,
+                "Referer": "https://rasp.dmami.ru/",
+                "X-Requested-With": "XMLHttpRequest",
+                "Accept": "application/json, text/javascript, */*; q=0.01",
+                "Sec-Fetch-Dest": "empty",
+                "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Site": "same-origin",
+            },
+        )
+        session_request = self._probe_http_request(session_opener.open, browser_like_request, timeout)
+
+        return {
+            "ok": bool(direct_request.get("ok") or session_request.get("ok")),
+            "group": group,
+            "timeout_seconds": timeout,
+            "direct_request": direct_request,
+            "session": {
+                "homepage": homepage_result,
+                "cookies_received": len(cookie_jar),
+                "browser_like_schedule_request": session_request,
+            },
+        }
 
     def _resolve_day_name(self, day_key: str) -> Optional[str]:
         """Преобразует индекс дня ('1'..'7') или дату ('YYYY-MM-DD') в день недели."""

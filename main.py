@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -119,6 +120,15 @@ def health_check(request: Request) -> Dict[str, Any]:
         "chunks_loaded": request.app.state.chunks_count,
         "schedule_online": schedule_service.is_online,
     }
+
+
+@app.get("/api/diagnostics/schedule")
+def diagnose_schedule_upstream(request: Request) -> Dict[str, Any]:
+    """Временная проверка API расписания; доступна только при явном включении."""
+    if os.getenv("POLYGUIDE_ENABLE_SCHEDULE_DIAGNOSTICS") != "1":
+        raise HTTPException(status_code=404, detail="Диагностика отключена.")
+    schedule_service: ScheduleService = request.app.state.schedule_service
+    return schedule_service.diagnose_upstream()
 
 
 @app.post("/api/ask", response_model=AskResponse)
