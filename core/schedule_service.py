@@ -5,7 +5,7 @@
 1. Интеграция с официальным боевым API расписания Политеха: https://rasp.dmami.ru/
 2. Автоматическое получение списка всех 700+ академических групп университета.
 3. Парсинг сетки пар (аудитории, преподаватели, вебинары, корпуса, периоды дисциплин).
-4. Локальный кэш и оффлайн-fallback (MOCK_SCHEDULE) для надежной работы без сети.
+4. Кэширование расписания в памяти процесса; при недоступности API расписание не подменяется выдуманными данными.
 """
 
 import http.cookiejar
@@ -62,66 +62,8 @@ DAY_MAPPING = {
 DAYS_ORDER = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"]
 
 DEFAULT_POPULAR_GROUPS = [
-    "241-321",
-    "241-211",
-    "231-161",
-    "221-811",
+    "261-922",
 ]
-
-# Локальный демонстрационный кэш на случай оффлайна
-MOCK_SCHEDULE: Dict[str, Dict[str, List[Lesson]]] = {
-    "241-321": {
-        "Понедельник": [
-            Lesson(1, "09:00", "10:30", "Математический анализ", "Лекция", "Иванов А. В.", "А-201", "ул. Б. Семёновская, 38"),
-            Lesson(2, "10:40", "12:10", "Информатика и программирование", "Практика", "Смирнова Е. П.", "В-405", "ул. Б. Семёновская, 38"),
-            Lesson(3, "12:20", "13:50", "Иностранный язык", "Практика", "Джонсон М. К.", "Б-310", "ул. Б. Семёновская, 38"),
-        ],
-        "Вторник": [
-            Lesson(2, "10:40", "12:10", "Физика", "Лекция", "Петров С. Н.", "А-100", "ул. Б. Семёновская, 38"),
-            Lesson(3, "12:20", "13:50", "Физика", "Лабораторная", "Петров С. Н.", "Ф-102", "ул. Б. Семёновская, 38"),
-            Lesson(4, "14:30", "16:00", "Введение в проектную деятельность", "Практика", "Кудрявцева Ю. С.", "1405", "ул. Автозаводская, 16"),
-        ],
-        "Среда": [
-            Lesson(1, "09:00", "10:30", "Линейная алгебра и геометрия", "Лекция", "Сидоров К. В.", "А-202", "ул. Б. Семёновская, 38"),
-            Lesson(2, "10:40", "12:10", "Линейная алгебра и геометрия", "Практика", "Сидоров К. В.", "В-208", "ул. Б. Семёновская, 38"),
-            Lesson(3, "12:20", "13:50", "История России", "Лекция", "Васильев О. Г.", "А-200", "ул. Б. Семёновская, 38"),
-        ],
-        "Четверг": [
-            Lesson(2, "10:40", "12:10", "Алгоритмы и структуры данных", "Лекция", "Морозов Д. И.", "А-301", "ул. Б. Семёновская, 38"),
-            Lesson(3, "12:20", "13:50", "Алгоритмы и структуры данных", "Лабораторная", "Морозов Д. И.", "В-502", "ул. Б. Семёновская, 38"),
-            Lesson(4, "14:30", "16:00", "Элективная физическая культура", "Практика", "Кафедра ФВиС", "Спорткомплекс", "ул. Б. Семёновская, 38"),
-        ],
-        "Пятница": [
-            Lesson(1, "09:00", "10:30", "Проектная мастерская (ЦПД)", "Практика", "Куратор проекта", "1410", "ул. Автозаводская, 16"),
-            Lesson(2, "10:40", "12:10", "Проектная мастерская (ЦПД)", "Практика", "Куратор проекта", "1410", "ул. Автозаводская, 16"),
-        ],
-        "Суббота": [
-            Lesson(1, "09:00", "10:30", "Самостоятельная работа в библиотеке", "Консультация", "Дежурный тьютор", "Читальный зал", "ул. Б. Семёновская, 38"),
-        ]
-    },
-    "241-211": {
-        "Понедельник": [
-            Lesson(1, "09:00", "10:30", "Начертательная геометрия", "Лекция", "Козлов А. М.", "А-105", "ул. Б. Семёновская, 38"),
-            Lesson(2, "10:40", "12:10", "Инженерная графика", "Практика", "Козлов А. М.", "Г-302", "ул. Б. Семёновская, 38"),
-        ],
-        "Вторник": [
-            Lesson(2, "10:40", "12:10", "Математический анализ", "Практика", "Иванов А. В.", "А-203", "ул. Б. Семёновская, 38"),
-            Lesson(3, "12:20", "13:50", "Введение в проектную деятельность", "Практика", "Кудрявцева Ю. С.", "1405", "ул. Автозаводская, 16"),
-        ],
-        "Среда": [
-            Lesson(2, "10:40", "12:10", "Теоретическая механика", "Лекция", "Николаев В. Д.", "А-101", "ул. Б. Семёновская, 38"),
-        ],
-        "Четверг": [
-            Lesson(1, "09:00", "10:30", "Иностранный язык", "Практика", "Смирнова Л. А.", "Б-205", "ул. Б. Семёновская, 38"),
-            Lesson(2, "10:40", "12:10", "Информатика", "Лабораторная", "Семенов В. В.", "В-401", "ул. Б. Семёновская, 38"),
-        ],
-        "Пятница": [
-            Lesson(3, "12:20", "13:50", "Элективная физическая культура", "Практика", "Кафедра ФВиС", "Спортзал", "ул. Прянишникова, 2А"),
-        ],
-        "Суббота": []
-    }
-}
-
 
 def resolve_campus(location: str, room_title: str) -> str:
     """Интеллектуальное определение корпуса Московского Политеха."""
@@ -151,8 +93,9 @@ class ScheduleService:
         self.timeout = timeout
         self.api_url = "https://rasp.dmami.ru/site/group"
         self._cache: Dict[str, Dict[str, List[Lesson]]] = {}
+        self._failure_cache: Dict[str, float] = {}
         self._groups_cache: Optional[List[str]] = None
-        self._is_online: bool = bool(use_api)
+        self._is_online: bool = False
         self._diagnostic_lock = threading.Lock()
         self._diagnostic_retry_after = 0.0
 
@@ -160,6 +103,10 @@ class ScheduleService:
     def is_online(self) -> bool:
         """Статус доступности официального API rasp.dmami.ru."""
         return self._is_online
+
+    def has_cached_schedule(self, group: str, session: int = 0) -> bool:
+        """Проверяет, есть ли успешно загруженное расписание этой группы в памяти."""
+        return f"{group}_{session}" in self._cache
 
     def get_available_groups(self) -> List[str]:
         """Возвращает список всех академических групп (через API с кэшированием)."""
@@ -191,8 +138,8 @@ class ScheduleService:
                 self._is_online = False
                 print(f"[ScheduleService] Ошибка загрузки списка групп из API: {e}")
 
-        # Fallback при недоступности сети
-        self._groups_cache = list(MOCK_SCHEDULE.keys()) + [g for g in DEFAULT_POPULAR_GROUPS if g not in MOCK_SCHEDULE]
+        # При недоступности сети показываем только заданную группу по умолчанию.
+        self._groups_cache = list(DEFAULT_POPULAR_GROUPS)
         return self._groups_cache
 
     @staticmethod
@@ -346,9 +293,9 @@ class ScheduleService:
         )
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:
             data = json.loads(resp.read().decode('utf-8'))
-            if data.get('status') != 'ok':
-                self._is_online = True
-                return {d: [] for d in DAYS_ORDER} if group not in MOCK_SCHEDULE else {}
+            if not isinstance(data, dict) or data.get('status') != 'ok':
+                self._is_online = False
+                return {}
 
             grid = data.get('grid', {})
             result: Dict[str, List[Lesson]] = {d: [] for d in DAYS_ORDER}
@@ -402,7 +349,7 @@ class ScheduleService:
         """Получить список занятий для группы на выбранный день.
         
         Args:
-            group: номер академической группы (например, '241-321')
+            group: номер академической группы (например, '261-922')
             day_of_week: день недели ('Понедельник', 'Вторник', и т.д.)
             session: 0 — учебный семестр, 1 — экзаменационная сессия
         """
@@ -410,20 +357,24 @@ class ScheduleService:
 
         # 1. Запрос из API (если включено и еще нет в кэше)
         if self.use_api and cache_key not in self._cache:
+            retry_after = self._failure_cache.get(cache_key, 0.0)
+            if time.monotonic() < retry_after:
+                self._is_online = False
+                return []
             try:
                 week_sched = self._fetch_from_api(group, session)
                 if week_sched:
                     self._cache[cache_key] = week_sched
+                    self._failure_cache.pop(cache_key, None)
+                else:
+                    self._failure_cache[cache_key] = time.monotonic() + 60
             except Exception as e:
                 self._is_online = False
+                self._failure_cache[cache_key] = time.monotonic() + 60
                 print(f"[ScheduleService] Ошибка запроса расписания для группы {group}: {e}")
 
         # 2. Если расписание получено и закэшировано
         if cache_key in self._cache:
             return self._cache[cache_key].get(day_of_week, [])
-
-        # 3. Fallback на локальный mock-кэш
-        if group in MOCK_SCHEDULE:
-            return MOCK_SCHEDULE[group].get(day_of_week, [])
 
         return []

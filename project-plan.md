@@ -84,7 +84,7 @@
 polyguide/
 ├── main.py                  # FastAPI-сервер: REST API + раздача статики frontend/
 ├── frontend/                # Пользовательский интерфейс (HTML / CSS / JS)
-│   ├── index.html           # Каркас портала (4 раздела, поиск, расписание, чат)
+│   ├── index.html           # Каркас портала (5 разделов, поиск, расписание, чат)
 │   ├── styles.css           # Стилизация портала (Модуль 4)
 │   └── app.js               # Логика UI и запросы fetch('/api/...') (Модуль 4)
 ├── core/
@@ -93,6 +93,7 @@ polyguide/
 │   ├── retriever.py         # Поисковый индекс BM25, ранжирование top-K
 │   ├── llm_client.py        # Интеграция с API нейросетей
 │   ├── schedule_service.py  # Сервис расписания (кэш + API rasp.dmami.ru)
+│   ├── schedule_brief.py    # Краткая сводка расписания для чата
 │   └── rag_chain.py         # Оркестрация: валидация → поиск → LLM → источники
 ├── data/
 │   ├── documents/           # Материалы и памятки для RAG (PDF, TXT, MD)
@@ -121,11 +122,11 @@ polyguide/
 
 | Роль / Модуль | Состав | Зона ответственности | Файлы модуля |
 |---|:---:|---|---|
-| **Тимлид (Архитектура и координация)** | Пётр | Архитектура системы, Git-flow, код-ревью, FastAPI-сервер, расписание и оркестрация RAG | `main.py`, `core/schedule_service.py`, `core/rag_chain.py` |
+| **Тимлид (Архитектура и координация)** | Пётр | Архитектура системы, Git-flow, код-ревью, FastAPI-сервер, расписание и оркестрация RAG | `main.py`, `core/schedule_service.py`, `core/schedule_brief.py`, `core/rag_chain.py` |
 | **Модуль 1: Загрузка и обработка документов** | Михаил | Парсинг PDF/MD/TXT, очистка текста, разбивка на смысловые фрагменты (чанки) | `core/document_loader.py` |
 | **Модуль 2: Индексация и поиск (Retriever)** | Николай и Атаулла | BM25, нормализация `ё → е`, Snowball-стемминг и ранжирование top-K; индекс строится в памяти | `core/retriever.py` |
 | **Модуль 3: Интеграция с нейросетью (LLM)** | Тимур | GigaChat API, системный промпт и обработка ошибок; для живых ответов нужен ключ авторизации | `core/llm_client.py` |
-| **Модуль 4: Пользовательский интерфейс (UI)** | Елисей и Богдан | Веб-портал на HTML/CSS/JS поверх REST API (`fetch('/api/...')`): 4 раздела без заглушек | `frontend/index.html`, `frontend/styles.css`, `frontend/app.js` |
+| **Модуль 4: Пользовательский интерфейс (UI)** | Елисей и Богдан | Веб-портал на HTML/CSS/JS поверх REST API (`fetch('/api/...')`): 5 разделов, включая путеводитель по поступлению и старшим курсам | `frontend/index.html`, `frontend/styles.css`, `frontend/app.js` |
 | **Модуль 5: Тестирование, база знаний и справочник** | Даниил | 40 авторских сценариев, наполнение базы знаний (FAQ) и контактов | `tests/`, `config/contacts.json`, `config/faq.json` |
 
 ---
@@ -158,11 +159,11 @@ class BM25Retriever:
 
 # === core/llm_client.py ===
 class LLMClient:
-    def generate_answer(self, query: str, context_chunks: list[Chunk]) -> str: ...
+    def generate_answer(self, query: str, context_chunks: list[Chunk], history: list[dict] | None = None) -> str: ...
 
 # === core/rag_chain.py ===
 class RAGChain:
-    def ask(self, query: str, top_k: int = 3) -> RAGResponse: ...
+    def ask(self, query: str, top_k: int = 3, history: list[dict] | None = None) -> RAGResponse: ...
     def stream(self, query: str, top_k: int = 3): ...  # SSE-события meta/delta/done
 ```
 
@@ -171,10 +172,10 @@ class RAGChain:
 | Метод и путь | Параметры / Тело запроса | Назначение и ответ |
 |---|---|---|
 | `GET /api/health` | — | Статус сервера, `chunks_loaded`, `schedule_online` |
-| `POST /api/ask` | `{"question": "...", "top_k": 3}` | Ответ ИИ (`answer`), список первоисточников (`sources`), `used_fallback` |
-| `POST /api/ask/stream` | `{"question": "...", "top_k": 3}` | SSE: найденные источники (`meta`), текстовые фрагменты (`delta`), завершение (`done`) |
+| `POST /api/ask` | `{"question": "...", "top_k": 3, "history": [], "schedule_group": "261-922", "schedule_session": 0}` | Ответ ИИ (`answer`), список первоисточников (`sources`), `used_fallback`; история необязательна, максимум 8 сообщений. Вопрос о парах получает краткую сводку из сервиса расписания для выбранной группы |
+| `POST /api/ask/stream` | `{"question": "...", "top_k": 3, "history": [], "schedule_group": "261-922", "schedule_session": 0}` | SSE: найденные источники (`meta`), текстовые фрагменты (`delta`), завершение (`done`); история помогает понять короткие уточнения, расписание пересказывается без статической копии в базе |
 | `GET /api/groups` | — | Список групп (`groups`), `total`, `is_online` |
-| `GET /api/schedule` | `?group=241-321&day=...&session=0` | Список пар `lessons` на день (если `day` не задан — `days` на всю неделю) |
+| `GET /api/schedule` | `?group=261-922&day=...&session=0` | Список пар `lessons` на день (если `day` не задан — `days` на всю неделю); `is_cached` показывает наличие успешно загруженной версии в памяти |
 | `GET /api/faq` | `?q=...` (опционально) | Категории и вопросы из `config/faq.json` |
 | `GET /api/contacts` | `?q=...` (опционально) | Список подразделений из `config/contacts.json` |
 
@@ -197,8 +198,8 @@ class RAGChain:
 - [x] **Модуль 1:** структурированная нарезка текста по заголовкам и наполнение `data/documents/`
 - [x] **Модуль 2:** BM25 top-K поиск, нормализация `ё → е` и Snowball-стемминг; индекс строится в памяти при запуске
 - [x] **Модуль 3:** код интеграции GigaChat API, системный промпт и обработка ошибок (для живых ответов нужен `LLM_AUTHORIZATION_KEY`)
-- [x] **Модуль 4:** интерфейс `frontend/` (4 раздела) и подключение к `/api/*`
-- [x] **Модуль 5:** наполнить `config/faq.json` и `config/contacts.json` (53 FAQ, 18 подразделений)
+- [x] **Модуль 4:** интерфейс `frontend/` (5 разделов) и подключение к `/api/*`
+- [x] **Модуль 5:** наполнить `config/faq.json` и `config/contacts.json` (в `main`: 53 FAQ, 18 подразделений; в текущей рабочей копии: 88 FAQ, 28 подразделений и 28 `.md`-файлов)
 
 ### Неделя 3 — Интеграция и тестирование
 - [x] **Тимлид:** сквозной контур `core/rag_chain.py` и REST API на FastAPI (`main.py`)

@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from core.schedule_service import DAYS_ORDER, MOCK_SCHEDULE
+from core.schedule_service import DAYS_ORDER, Lesson
 
 
 def test_health(client):
@@ -40,21 +40,28 @@ def test_groups(client):
     assert isinstance(data["is_online"], bool)
 
 
-def test_schedule_day_week_unknown_group(client):
-    response = client.get("/api/schedule", params={"group": " 241-321 ", "day": " понедельник "})
+def test_schedule_day_week_unknown_group(client, monkeypatch):
+    lesson = Lesson(1, "09:00", "10:30", "Тестовая пара", "Лекция", "", "А-101", "")
+    service = client.app.state.schedule_service
+
+    def fake_get_schedule(group, day_of_week, session=0):
+        return [lesson] if group == "261-922" and day_of_week == "Понедельник" else []
+
+    monkeypatch.setattr(service, "get_schedule", fake_get_schedule)
+    response = client.get("/api/schedule", params={"group": " 261-922 ", "day": " понедельник "})
     assert response.status_code == 200
     day = response.json()
-    assert day["day"] == "Понедельник" and day["group"] == "241-321"
-    assert len(day["lessons"]) == len(MOCK_SCHEDULE["241-321"]["Понедельник"])
-    assert day["lessons"][0]["subject"] == MOCK_SCHEDULE["241-321"]["Понедельник"][0].subject
-    week = client.get("/api/schedule", params={"group": "241-321"}).json()
+    assert day["day"] == "Понедельник" and day["group"] == "261-922"
+    assert len(day["lessons"]) == 1
+    assert day["lessons"][0]["subject"] == "Тестовая пара"
+    week = client.get("/api/schedule", params={"group": "261-922"}).json()
     assert set(week["days"]) == set(DAYS_ORDER)
     assert week["days"]["Понедельник"] == day["lessons"]
-    unknown = client.get("/api/schedule", params={"group": "unknown", "day": "Воскресенье", "session": 1}).json()
+    unknown = client.get("/api/schedule", params={"group": "261-922", "day": "Воскресенье", "session": 1}).json()
     assert unknown["lessons"] == [] and unknown["session"] == 1
 
 
-@pytest.mark.parametrize("params,status", [({}, 422), ({"group": ""}, 422), ({"group": " "}, 400), ({"group": "241-321", "day": "Вчера"}, 400), ({"group": "241-321", "session": 2}, 422), ({"group": "241-321", "session": -1}, 422)])
+@pytest.mark.parametrize("params,status", [({}, 422), ({"group": ""}, 422), ({"group": " "}, 400), ({"group": "unknown"}, 400), ({"group": "261-922", "day": "Вчера"}, 400), ({"group": "261-922", "session": 2}, 422), ({"group": "261-922", "session": -1}, 422)])
 def test_schedule_validation(client, params, status):
     assert client.get("/api/schedule", params=params).status_code == status
 

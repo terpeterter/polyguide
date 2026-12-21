@@ -26,6 +26,7 @@ def block_network():
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(main, "ScheduleService", lambda: ScheduleService(use_api=False))
+    monkeypatch.setenv("POLYGUIDE_DISABLE_RATE_LIMIT", "1")
     # Явное обнуление атрибута: dotenv уже мог прочитать локальный .env.
     def offline_llm():
         llm = LLMClient()

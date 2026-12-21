@@ -1,9 +1,9 @@
 # Веб-сервер и API
-fastapi>=0.115.0
+fastapi>=0.165.0
 uvicorn[standard]>=0.32.0
 
 # Работа с PDF и документами
-pymupdf>=1.25.0
+pymupdf>=2.0.0
 
 # Алгоритм быстрого поиска по тексту (BM25)
 rank-bm25>=0.2.2
@@ -13,7 +13,7 @@ snowballstemmer>=3.2.1
 python-dotenv>=1.0.1
 
 # HTTP-запросы (для вызова API нейросетей)
-requests>=2.32.0
+requests>=2.33.0
 
 # Официальный SDK GigaChat
 gigachat>=0.2.4,<0.3.0

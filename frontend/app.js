@@ -49,6 +49,11 @@ const STORAGE_KEYS = {
     session: "polyguide_session",
     scheduleView: "polyguide_schedule_view",
 };
+const DEFAULT_SCHEDULE_GROUP = "261-922";
+const storedScheduleGroup = storageGet(STORAGE_KEYS.group, "");
+const initialScheduleGroup = !storedScheduleGroup || storedScheduleGroup === "241-321"
+    ? DEFAULT_SCHEDULE_GROUP
+    : storedScheduleGroup;
 
 const ROLE_SPOTLIGHTS = {
     student: {
@@ -103,7 +108,7 @@ const state = {
     theme: VALID_THEMES.has(migratedTheme) ? migratedTheme : "retro",
     role: VALID_ROLES.has(savedRole) ? savedRole : "student",
     groups: [],
-    selectedGroup: storageGet(STORAGE_KEYS.group, "241-321") || "241-321",
+    selectedGroup: initialScheduleGroup,
     selectedDay: VALID_DAYS.has(savedDay) ? savedDay : getDefaultDayName(),
     weekMode: VALID_WEEK_MODES.has(savedWeekMode) ? savedWeekMode : "current",
     session: savedSession === 1 ? 1 : 0,
@@ -113,8 +118,54 @@ const state = {
     todayReqId: 0,
     faqCategories: [],
     contacts: [],
+    assistantHistory: [],
     selectedFaqCategory: "ALL",
     wikiQuery: "",
+};
+
+const GUIDE_FAQ_GROUPS = {
+    faculties: [
+        "Какие факультеты есть в Московском Политехе и сколько их?",
+        "Какие специальности и направления подготовки доступны для изучения?",
+        "Какие направления подготовки есть на бакалавриате?",
+        "Какие формы обучения есть в Московском Политехе?",
+        "На каком факультете направление Прикладная математика и информатика (ПМИ)?",
+    ],
+    tuition: [
+        "Сколько стоит обучение в Московском Политехе?",
+        "Сколько стоит обучение в Московском Политехе на 2026/2027 год?",
+        "Сколько стоит магистратура в Московском Политехе?",
+        "Сколько стоит заочное обучение в Политехе?",
+        "Сколько стоит очно-заочное (вечернее) обучение в Политехе?",
+        "Сколько стоит аспирантура в Московском Политехе?",
+        "Сколько стоит обучение по моему направлению (стоимость по направлениям и специальностям)?",
+        "Сколько стоит обучение по направлению ПМИ?",
+        "Какие скидки есть на платное обучение за баллы?",
+        "Возможна ли рассрочка или скидка при платном обучении?",
+        "Когда нужно платить за обучение?",
+    ],
+    scores: [
+        "Какой проходной балл в Московский Политех?",
+        "Какой проходной балл на заочную форму обучения?",
+        "Какие минимальные баллы ЕГЭ нужны для поступления в 2026 году?",
+        "Сколько баллов дают индивидуальные достижения?",
+        "Дают ли баллы за значок ГТО и олимпиады?",
+    ],
+    senior: [
+        "Как оформить производственную или преддипломную практику?",
+        "Что входит в государственную итоговую аттестацию (ГИА)?",
+        "Как выбрать тему ВКР и научного руководителя?",
+        "Какие этапы подготовки ВКР пройти до защиты?",
+        "Какой процент оригинальности нужен для ВКР (антиплагиат)?",
+        "Как проходит защита ВКР (диплома)?",
+        "Где найти методические указания по ВКР и курсовым работам?",
+        "Какие были сроки приёма документов в магистратуру в 2026 году?",
+    ],
+    calendar: [
+        "Где посмотреть расписание своей группы?",
+        "Когда праздничные и выходные дни в Политехе?",
+        "Когда каникулы и сессия?",
+    ],
 };
 
 function getDefaultDayName() {
@@ -917,7 +968,9 @@ async function loadScheduleView() {
 
         statusText.textContent = data.is_online
             ? `🟢 Онлайн-данные rasp.dmami.ru · Группа ${data.group} · ${weekLabel}`
-            : `🟡 Локальный кэш расписания · Группа ${data.group} · ${weekLabel}`;
+            : data.is_cached
+                ? `🟡 Последние загруженные данные rasp.dmami.ru · Группа ${data.group} · ${weekLabel}`
+                : `⚠️ Нет связи с расписанием · Группа ${data.group} · ${weekLabel}`;
 
         renderCurrentPairBanner(data);
 
@@ -1435,6 +1488,65 @@ function renderContactsGrid() {
         .join("");
 }
 
+function findFaqItemByQuestion(question) {
+    for (const category of state.faqCategories) {
+        const item = (category.items || []).find((entry) => entry.question === question);
+        if (item) {
+            return item;
+        }
+    }
+    return null;
+}
+
+function renderGuideFaqItems(containerId, questions) {
+    const container = document.getElementById(containerId);
+    if (!container) {
+        return;
+    }
+
+    const items = questions.map(findFaqItemByQuestion).filter(Boolean);
+    if (items.length === 0) {
+        container.innerHTML = `<div class="empty-state">Раздел пока не заполнен.</div>`;
+        return;
+    }
+
+    container.innerHTML = items.map((item) => `
+        <details class="guide-faq-card">
+            <summary>${escapeHtml(item.question)}</summary>
+            <div class="guide-faq-answer">${formatAssistantText(item.answer || "")}</div>
+            ${item.source ? `<div class="guide-faq-source"><strong>Источник:</strong> ${formatSourceHtml(item.source)}</div>` : ""}
+        </details>
+    `).join("");
+}
+
+function renderApplicantGuide() {
+    renderGuideFaqItems("guideFacultyFaq", GUIDE_FAQ_GROUPS.faculties);
+    renderGuideFaqItems("guideTuitionItems", GUIDE_FAQ_GROUPS.tuition);
+    renderGuideFaqItems("guideScoreItems", GUIDE_FAQ_GROUPS.scores);
+    renderGuideFaqItems("guideSeniorItems", GUIDE_FAQ_GROUPS.senior);
+    renderGuideFaqItems("guideCalendarItems", GUIDE_FAQ_GROUPS.calendar);
+
+    const grid = document.getElementById("guideFacultyGrid");
+    if (!grid) {
+        return;
+    }
+    const faculties = state.contacts.filter((department) => String(department.id || "").startsWith("faculty_"));
+    if (faculties.length === 0) {
+        grid.innerHTML = `<div class="empty-state">Контакты факультетов пока не загружены.</div>`;
+        return;
+    }
+
+    grid.innerHTML = faculties.map((faculty) => `
+        <article class="guide-faculty-card">
+            <h4>${escapeHtml(faculty.name)}</h4>
+            <p>${escapeHtml(faculty.description)}</p>
+            <div class="contact-line"><strong>Адрес:</strong> ${escapeHtml(faculty.address)}</div>
+            <div class="contact-line"><strong>Телефон:</strong> ${formatPhonesHtml(faculty.phone)}</div>
+            <div class="contact-line"><strong>Email:</strong> ${formatEmailsHtml(faculty.email)}</div>
+        </article>
+    `).join("");
+}
+
 /* ---------- Глобальный поиск в шапке ---------- */
 
 function renderGlobalSearchDropdown(queryText) {
@@ -1665,6 +1777,7 @@ function appendChatMessage(role, htmlBody, sources = [], rawCopyText = "") {
 
 function clearAssistantChat() {
     assistantChatGeneration += 1;
+    state.assistantHistory = [];
     [
         document.getElementById("chatMessages"),
         document.getElementById("floatingChatMessages"),
@@ -1688,6 +1801,7 @@ async function sendAssistantQuestion(questionText, sourceContext = "tab") {
         return;
     }
     const requestGeneration = assistantChatGeneration;
+    const conversationHistory = state.assistantHistory.slice(-8);
 
     const tabInput = document.getElementById("chatInput");
     const tabSubmit = document.getElementById("chatSubmitBtn");
@@ -1795,7 +1909,13 @@ async function sendAssistantQuestion(questionText, sourceContext = "tab") {
         const response = await fetch("/api/ask/stream", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ question, top_k: 3 }),
+            body: JSON.stringify({
+                question,
+                top_k: 3,
+                history: conversationHistory,
+                schedule_group: state.selectedGroup,
+                schedule_session: state.session,
+            }),
         });
 
         if (!response.ok) {
@@ -1878,6 +1998,13 @@ async function sendAssistantQuestion(questionText, sourceContext = "tab") {
             answerNodes = appendChatMessage("assistant", formatAssistantText(answerText), answerSources, answerText);
         } else {
             finalizeStreamedAnswer();
+        }
+        if (!streamError) {
+            state.assistantHistory = [
+                ...conversationHistory,
+                { role: "user", content: question.slice(0, 1200) },
+                { role: "assistant", content: answerText.slice(0, 1200) },
+            ].slice(-8);
         }
     } catch (err) {
         loadingNodes.forEach((node) => node.remove());
@@ -2828,7 +2955,7 @@ async function initPortal() {
 
     const healthPromise = fetchJson("/api/health")
         .then((health) => {
-            const schedLabel = health.schedule_online ? "расписание онлайн" : "кэш расписания";
+            const schedLabel = health.schedule_online ? "расписание онлайн" : "сервис расписания пока не проверен / недоступен";
             if (statusTextEl) {
                 statusTextEl.textContent = `API активен · документов: ${health.chunks_loaded} · ${schedLabel}`;
             } else if (statusBadge) {
@@ -2859,8 +2986,8 @@ async function initPortal() {
                 metricGroups.textContent = String(state.groups.length);
             }
             if (!state.groups.includes(state.selectedGroup)) {
-                if (state.groups.includes("241-321")) {
-                    state.selectedGroup = "241-321";
+                if (state.groups.includes(DEFAULT_SCHEDULE_GROUP)) {
+                    state.selectedGroup = DEFAULT_SCHEDULE_GROUP;
                 } else if (state.groups.length > 0) {
                     state.selectedGroup = state.groups[0];
                 }
@@ -2883,6 +3010,7 @@ async function initPortal() {
             renderWikiEasterEgg();
             renderFaqCategoryPills();
             renderFaqList();
+            renderApplicantGuide();
         })
         .catch((err) => {
             document.getElementById("faqList").innerHTML =
@@ -2896,6 +3024,7 @@ async function initPortal() {
                 metricContacts.textContent = String(state.contacts.length);
             }
             renderContactsGrid();
+            renderApplicantGuide();
         })
         .catch((err) => {
             document.getElementById("contactsGrid").innerHTML =

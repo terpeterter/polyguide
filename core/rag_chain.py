@@ -130,7 +130,12 @@ class RAGChain:
         self.min_score = min_score
         self.min_query_coverage = min_query_coverage
 
-    def ask(self, query: str, top_k: int = 3) -> RAGResponse:
+    def ask(
+        self,
+        query: str,
+        top_k: int = 3,
+        history: Optional[List[Dict[str, str]]] = None,
+    ) -> RAGResponse:
         """Обрабатывает вопрос пользователя и возвращает ответ со списком источников."""
         cleaned_query = query.strip()
         if not cleaned_query:
@@ -140,10 +145,14 @@ class RAGChain:
                 used_fallback=True,
             )
 
-        search_results = self._find_search_results(cleaned_query, top_k)
+        search_query = self._contextual_search_query(cleaned_query, history)
+        search_results = self._find_search_results(search_query, top_k)
 
         context_chunks = [res.chunk for res in search_results]
-        answer = self.llm_client.generate_answer(cleaned_query, context_chunks)
+        if history:
+            answer = self.llm_client.generate_answer(cleaned_query, context_chunks, history=history)
+        else:
+            answer = self.llm_client.generate_answer(cleaned_query, context_chunks)
         sources = self._build_sources(search_results)
 
         return RAGResponse(
@@ -152,7 +161,12 @@ class RAGChain:
             used_fallback=len(context_chunks) == 0,
         )
 
-    def stream(self, query: str, top_k: int = 3) -> Iterator[Dict[str, Any]]:
+    def stream(
+        self,
+        query: str,
+        top_k: int = 3,
+        history: Optional[List[Dict[str, str]]] = None,
+    ) -> Iterator[Dict[str, Any]]:
         """Выдаёт метаданные поиска и текст ответа отдельными потоковыми событиями."""
         cleaned_query = query.strip()
         if not cleaned_query:
@@ -164,7 +178,8 @@ class RAGChain:
             yield {"type": "done"}
             return
 
-        search_results = self._find_search_results(cleaned_query, top_k)
+        search_query = self._contextual_search_query(cleaned_query, history)
+        search_results = self._find_search_results(search_query, top_k)
         context_chunks = [res.chunk for res in search_results]
         sources = self._build_sources(search_results)
         yield {
@@ -174,11 +189,15 @@ class RAGChain:
         }
 
         stream_answer = getattr(self.llm_client, "stream_answer", None)
-        answer_parts = (
-            stream_answer(cleaned_query, context_chunks)
-            if callable(stream_answer)
-            else (self.llm_client.generate_answer(cleaned_query, context_chunks),)
-        )
+        if callable(stream_answer):
+            if history:
+                answer_parts = stream_answer(cleaned_query, context_chunks, history=history)
+            else:
+                answer_parts = stream_answer(cleaned_query, context_chunks)
+        elif history:
+            answer_parts = (self.llm_client.generate_answer(cleaned_query, context_chunks, history=history),)
+        else:
+            answer_parts = (self.llm_client.generate_answer(cleaned_query, context_chunks),)
         for text in answer_parts:
             if text:
                 yield {"type": "delta", "text": text}
@@ -211,6 +230,28 @@ class RAGChain:
                         search_results = retry_results
 
         return search_results
+
+    @staticmethod
+    def _contextual_search_query(query: str, history: Optional[List[Dict[str, str]]]) -> str:
+        """Добавляет прошлый вопрос только к короткому уточнению без собственного контекста."""
+        if not history:
+            return query
+
+        previous_question = ""
+        for turn in reversed(history):
+            if turn.get("role") == "user" and turn.get("content", "").strip():
+                previous_question = turn["content"].strip()[:300]
+                break
+        if not previous_question:
+            return query
+
+        tokens = re.findall(r"\w+", query.casefold())
+        starts_as_follow_up = query.casefold().lstrip().startswith((
+            "а ", "и ", "а если", "а где", "а как", "а сколько", "тогда", "там ", "это ", "он ", "она ", "они ",
+        ))
+        if len(tokens) <= 5 and (len(tokens) <= 2 or starts_as_follow_up):
+            return f"{previous_question} {query}"
+        return query
 
     @staticmethod
     def _build_sources(search_results: List[SearchResult]) -> List[RAGSource]:

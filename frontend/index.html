@@ -8,20 +8,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Press+Start+2P&display=swap" rel="stylesheet">
-    <script>
-        (function () {
-            try {
-                var t = localStorage.getItem("polyguide_theme");
-                if (t === "dark") t = "modern";
-                if (t === "modern" || t === "arzamas" || t === "novosib") {
-                    document.documentElement.dataset.theme = t;
-                }
-            } catch (e) {
-                // Игнорируем недоступность localStorage
-            }
-        })();
-    </script>
-    <link rel="stylesheet" href="styles.css?v=20261212f">
+    <script src="/theme-init.js?v=20261221d"></script>
+    <link rel="stylesheet" href="styles.css?v=20261221d">
 </head>
 <body>
     <header class="site-header">
@@ -39,7 +27,7 @@
                 <input
                     id="globalSearchInput"
                     type="search"
-                    placeholder="Поиск по FAQ, группе (241-321), контактам или ИИ..."
+                    placeholder="Поиск по FAQ, группе (261-922), контактам или ИИ..."
                     autocomplete="off"
                     aria-label="Глобальный поиск по порталу"
                 >
@@ -73,6 +61,7 @@
         <nav class="tabs-bar" aria-label="Разделы портала">
             <div class="container tabs-inner">
                 <button class="tab-btn active" type="button" data-tab="home">🏛️ Инфоцентр</button>
+                <button class="tab-btn" type="button" data-tab="guide">📌 Поступление и учёба</button>
                 <button class="tab-btn" type="button" data-tab="schedule">📅 Расписание</button>
                 <button class="tab-btn" type="button" data-tab="wiki">📚 База знаний и контакты</button>
                 <button class="tab-btn" type="button" data-tab="assistant">🤖 ИИ-Консультант</button>
@@ -147,12 +136,12 @@
                         <div class="card-icon-badge accent-emerald" aria-hidden="true">🎒</div>
                         <h3>Абитуриентам</h3>
                         <ul>
-                            <li>Способы подачи документов</li>
-                            <li>Перечень документов для приёма</li>
-                            <li>Дни открытых дверей</li>
-                            <li>Общежития на время экзаменов</li>
+                            <li>Факультеты и программы</li>
+                            <li>Стоимость платного обучения</li>
+                            <li>Проходные и минимальные баллы</li>
+                            <li>Практика, ВКР и магистратура</li>
                         </ul>
-                        <button class="card-action" type="button" data-goto-tab="wiki" data-faq-query="поступлен">Вопросы по приёму →</button>
+                        <button class="card-action" type="button" data-goto-tab="guide">Открыть путеводитель →</button>
                     </article>
                     <article class="info-card">
                         <div class="card-icon-badge accent-violet" aria-hidden="true">👨‍👩‍👧</div>
@@ -198,7 +187,90 @@
             </div>
         </section>
 
-        <!-- Вкладка 2: Расписание занятий -->
+        <!-- Поступление, стоимость, баллы и материалы старших курсов -->
+        <section id="tab-guide" class="tab-panel">
+            <div class="guide-hero">
+                <div>
+                    <p class="guide-eyebrow">Поступление · обучение · выпуск</p>
+                    <h2>Путеводитель по факультетам и учёбе</h2>
+                    <p>Факультеты, платное обучение, баллы и материалы для старших курсов собраны здесь. У цифр приёма указан год: правила и стоимость меняются, поэтому перед решением сверяйтесь с официальной страницей.</p>
+                </div>
+                <a class="guide-primary-link" href="https://mospolytech.ru/postupayushchim/programmy-obucheniya/" target="_blank" rel="noopener noreferrer">Каталог программ ↗</a>
+            </div>
+
+            <nav class="guide-jump-nav" aria-label="Разделы путеводителя">
+                <a href="#guide-faculties">Факультеты</a>
+                <a href="#guide-tuition">Платное обучение</a>
+                <a href="#guide-scores">Баллы и конкурс</a>
+                <a href="#guide-senior">Старшие курсы</a>
+                <a href="#guide-calendar">Расписание и календарь</a>
+            </nav>
+
+            <section id="guide-faculties" class="guide-section">
+                <div class="guide-section-head">
+                    <div>
+                        <p class="guide-kicker">Где учиться</p>
+                        <h3>Факультеты и деканаты</h3>
+                        <p>Выбери факультет, чтобы увидеть его адрес и контакты. Список образовательных программ опубликован в каталоге университета.</p>
+                    </div>
+                    <a class="guide-text-link" href="https://mospolytech.ru/fakultety-i-instituty/" target="_blank" rel="noopener noreferrer">О факультетах на сайте вуза ↗</a>
+                </div>
+                <div id="guideFacultyFaq" class="guide-faq-grid"></div>
+                <div id="guideFacultyGrid" class="guide-faculty-grid">
+                    <div class="empty-state">Загрузка факультетов...</div>
+                </div>
+            </section>
+
+            <section id="guide-tuition" class="guide-section">
+                <div class="guide-section-head">
+                    <div>
+                        <p class="guide-kicker">Оплата</p>
+                        <h3>Платное обучение</h3>
+                        <p>Примеры стоимости и скидок раскрываются ниже. Цена зависит от программы, формы и учебного года.</p>
+                    </div>
+                    <a class="guide-text-link" href="https://mospolytech.ru/postupayushchim/priem-v-universitet/stoimost-obucheniya/" target="_blank" rel="noopener noreferrer">Официальные тарифы ↗</a>
+                </div>
+                <div id="guideTuitionItems" class="guide-faq-grid"></div>
+            </section>
+
+            <section id="guide-scores" class="guide-section">
+                <div class="guide-section-head">
+                    <div>
+                        <p class="guide-kicker">Конкурс</p>
+                        <h3>Баллы и поступление</h3>
+                        <p>Проходной балл — результат прошлогоднего конкурса, минимальный балл лишь допускает к конкурсу. Значения ниже привязаны к указанным годам.</p>
+                    </div>
+                    <a class="guide-text-link" href="https://mospolytech.ru/postupayushchim/priem-v-universitet/prohodnye-bally/" target="_blank" rel="noopener noreferrer">Официальные проходные баллы ↗</a>
+                </div>
+                <div id="guideScoreItems" class="guide-faq-grid"></div>
+            </section>
+
+            <section id="guide-senior" class="guide-section">
+                <div class="guide-section-head">
+                    <div>
+                        <p class="guide-kicker">Выпускной курс</p>
+                        <h3>Практика, ВКР и магистратура</h3>
+                        <p>Сюда вошли памятки из архивов: практика и преддипломная практика, ГИА, тема и подготовка ВКР, антиплагиат, защита и поступление в магистратуру.</p>
+                    </div>
+                    <a class="guide-text-link" href="https://new.mospolytech.ru/obuchauschimsya/praktika-i-trudoustroystvo/" target="_blank" rel="noopener noreferrer">Практика и карьера ↗</a>
+                </div>
+                <div id="guideSeniorItems" class="guide-faq-grid"></div>
+            </section>
+
+            <section id="guide-calendar" class="guide-section">
+                <div class="guide-section-head">
+                    <div>
+                        <p class="guide-kicker">Семестр и даты</p>
+                        <h3>Расписание и учебный календарь</h3>
+                        <p>Календарь сессий и каникул зависит от факультета и курса. Расписание занятий групп загружается отдельно и меняется в течение семестра.</p>
+                    </div>
+                    <a class="guide-text-link" href="https://mospolytech.ru/obuchauschimsya/raspisaniya/" target="_blank" rel="noopener noreferrer">Расписания и графики вуза ↗</a>
+                </div>
+                <div id="guideCalendarItems" class="guide-faq-grid"></div>
+            </section>
+        </section>
+
+        <!-- Вкладка 3: Расписание занятий -->
         <section id="tab-schedule" class="tab-panel">
             <div class="section-head">
                 <div>
@@ -221,7 +293,7 @@
             <div class="controls-bar">
                 <div class="control-group">
                     <label for="groupFilterInput">Быстрый фильтр группы</label>
-                    <input id="groupFilterInput" type="text" placeholder="Например: 241-321" autocomplete="off">
+                    <input id="groupFilterInput" type="text" placeholder="Например: 261-922" autocomplete="off">
                 </div>
                 <div class="control-group">
                     <label for="groupSelect">Академическая группа</label>
@@ -265,7 +337,7 @@
             </div>
         </section>
 
-        <!-- Вкладка 3: База знаний и контакты -->
+        <!-- Вкладка 4: База знаний и контакты -->
         <section id="tab-wiki" class="tab-panel">
             <div class="section-head">
                 <div>
@@ -275,7 +347,7 @@
             </div>
 
             <div class="search-row">
-                <input id="wikiSearchInput" type="search" placeholder="Поиск по базе знаний и контактам (например: стипендия, общежитие, вычет, справка)...">
+                <input id="wikiSearchInput" type="search" placeholder="Поиск по базе знаний и контактам (например: факультет, стипендия, общежитие, вычет)...">
             </div>
             <div id="wikiEasterEggBanner" class="easter-egg-banner hidden"></div>
 
@@ -297,7 +369,7 @@
             </div>
         </section>
 
-        <!-- Вкладка 4: ИИ-Консультант -->
+        <!-- Вкладка 5: ИИ-Консультант -->
         <section id="tab-assistant" class="tab-panel">
             <div class="section-head">
                 <div>
@@ -320,6 +392,7 @@
                     <input id="chatInput" type="text" placeholder="Задайте вопрос по поступлению, учёбе, стипендиям или общежитию..." required maxlength="1000" autocomplete="off">
                     <button id="chatSubmitBtn" type="submit">Спросить</button>
                 </form>
+                <p class="chat-context-note">Для уточнений ИИ получает до 8 последних сообщений. При включённом GigaChat вопрос и эта часть диалога отправляются в сервис для ответа. Не вводи пароли и личные данные. История не сохраняется сайтом после перезагрузки.</p>
             </div>
         </section>
     </main>
@@ -404,6 +477,7 @@
             >
             <button id="floatingChatSubmitBtn" type="submit" aria-label="Отправить вопрос">➤</button>
         </form>
+        <p class="chat-context-note floating-context-note">При включённом GigaChat вопрос и до 8 последних сообщений отправляются провайдеру. Не вводи пароли и личные данные.</p>
     </div>
 
     <footer class="site-footer">
@@ -446,6 +520,6 @@
     </div>
     <!-- [TEMP_LUDKA_END] -->
 
-    <script src="app.js?v=20261212f" defer></script>
+    <script src="app.js?v=20261221d" defer></script>
 </body>
 </html>
